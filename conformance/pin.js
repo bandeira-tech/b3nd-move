@@ -135,6 +135,31 @@ export const toBytes = (value) =>
 export const fromBytes = (payload) =>
   payload instanceof Uint8Array ? JSON.parse(td.decode(payload)) : payload;
 
+// ── patterns ────────────────────────────────────────────────────────
+
+/**
+ * Does `pattern` cover `uri`? Patterns are matched segment by segment:
+ * `*` stands for exactly one whole segment, and a final `**` for one or
+ * more. `**` alone covers everything. A wildcard inside a segment (`no*`)
+ * matches nothing. This is what the reference nodes do on `observe`, and
+ * how the entries of `status().resources` are read.
+ */
+export function matches(pattern, uri) {
+  if (pattern === "**") return true;
+  const want = pattern.split("/");
+  const have = uri.split("?")[0].split("/");
+  for (let i = 0; i < want.length; i++) {
+    if (want[i] === "**") return i === want.length - 1 && have.length > i;
+    if (i >= have.length) return false;
+    if (want[i] !== "*" && want[i] !== have[i]) return false;
+  }
+  return want.length === have.length;
+}
+
+/** Does any of a node's patterns for one operation cover `uri`? */
+export const serves = (patterns, uri) =>
+  Array.isArray(patterns) && patterns.some((pattern) => matches(pattern, uri));
+
 // ── a node reached over HTTP ────────────────────────────────────────
 
 export function httpPin(baseUrl, options = {}) {

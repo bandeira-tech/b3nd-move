@@ -252,10 +252,12 @@ strings.
 The caller ends the subscription by closing the connection. A node SHOULD send
 `X-Accel-Buffering: no` so reverse proxies do not buffer the stream.
 
-Locators are patterns. `<prefix>/*` matches URIs one segment below the prefix
-and `<prefix>/**` matches at any depth. A bare prefix with no wildcard matches
-only that exact URI, so it never fires for the things stored under it. Patterns
-on `observe` take no `fn=`.
+Locators are patterns, matched segment by segment. `*` stands for exactly one
+whole segment and a final `**` for one or more, so `<prefix>/*` matches URIs one
+segment below the prefix and `<prefix>/**` matches at any depth below it, and
+neither matches the prefix itself. A wildcard inside a segment (`no*`) matches
+nothing. A bare prefix with no wildcard matches only that exact URI, so it never
+fires for the things stored under it. Patterns on `observe` take no `fn=`.
 
 A frame boundary carries no meaning: one `receive` of two outputs may arrive as
 one frame or as two. The stream has no heartbeat, so a quiet subscription and a
@@ -335,6 +337,8 @@ read  mutable://open/notes?fn=ls&format=uris
   return the names of deeper segments: with `notes/1` and `notes/drafts/2`
   stored, `ls` on `notes` answers `notes/1` only. Use `find` to reach the rest.
 - Order is not promised here. A caller that needs one sorts.
+- Nothing here says how many URIs one listing may return. A node may cap it, and
+  the cap is not announced.
 
 On `read`, a locator containing a wildcard (`*`, `?` or `**`) MUST name its
 function with `fn=`. This does not apply to `observe` (section 6).

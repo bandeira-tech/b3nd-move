@@ -39,29 +39,73 @@ address the person can change.
 ## With `pin.js`
 
 ```js
-import { fromBytes, httpPin, toBytes } from "./pin.js";
+import { fromBytes, httpPin, serves, toBytes } from "./pin.js";
 
 const node = httpPin("http://127.0.0.1:9942");
-const prefix = "mutable://open/my-app/" + mySpaceId;
 
-// write
-const uri = `${prefix}/notes/${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
-const [answer] = await node.receive([[uri, toBytes({ text: "hi" })]]);
+// 1. ask the node what it serves, and pick a place it accepts
+const status = await node.status();
+const { receive = [], read = [], observe = [] } = status.resources ?? {};
+const root = receive.includes("**")
+  ? "mutable://open/my-app" // the node takes anything: choose your own
+  : receive[0].replace(/\/\*\*$/, "/my-app"); // inside the first place it takes
+const prefix = `${root}/${mySpaceId}/notes`; // 2. one random id per person
+if (!serves(receive, `${prefix}/x`) || !serves(read, `${prefix}/x`)) {
+  throw new Error(`This node does not serve ${prefix}`);
+}
+
+// 3. one output per item, named so that sorting gives the order
+const name = `${String(Date.now()).padStart(15, "0")}-${
+  crypto.randomUUID().slice(0, 8)
+}`;
+const [answer] = await node.receive([[
+  `${prefix}/${name}`,
+  toBytes({ text: "hi" }),
+]]);
 if (!answer.accepted) throw new Error(answer.error);
 
-// load
-const [[, uris]] = await node.read([`${prefix}/notes/?fn=ls&format=uris`]);
-const notes = (await node.read(uris.sort()))
-  .map(([uri, payload]) => ({ uri, ...fromBytes(payload) }));
+// 4. load in two steps, a few dozen per call, and survive a stray output
+const [[, uris]] = await node.read([`${prefix}/?fn=ls&format=uris`]);
+const notes = [];
+for (let i = 0; i < uris.length; i += 32) {
+  for (const [uri, payload] of await node.read(uris.sort().slice(i, i + 32))) {
+    try {
+      notes.push({ uri, value: fromBytes(payload) });
+    } catch {
+      // not JSON: someone else wrote here; skip it
+    }
+  }
+}
 
-// stay current
-const stop = new AbortController();
-for await (const changed of node.observe([`${prefix}/notes/*`], stop.signal)) {
-  // re-read `changed`
+// 5. stay current, if the node offers it
+if (serves(observe, `${prefix}/x`)) {
+  const stop = new AbortController();
+  for await (const changed of node.observe([`${prefix}/*`], stop.signal)) {
+    // re-read `changed`
+  }
 }
 ```
 
-`pin.js` is an ES module with no dependencies. Copy it beside your page.
+`pin.js` is an ES module with no dependencies. Copy it beside your page, and
+serve the page over http: a module cannot be imported from a page opened as a
+file.
+
+## Things the recipe does not decide for you
+
+- **Changing an item** is a second `receive` to the same URI: the new value
+  replaces the old one. There is no compare-and-swap, so when two people change
+  one item at once the last write wins. Keep what changes together in one output
+  and what changes separately in separate outputs.
+- **Sharing** is sharing the prefix. Put the random id where it can be passed
+  on, for example in the page's address, and whoever opens that address sees the
+  same outputs.
+- **Limits and expiry.** A node may cap payload size, batch size and how long it
+  keeps an output. There is no standard place for these yet; look in
+  `status().details`, and expect a refusal or a `400` when one is exceeded. On a
+  node that expires outputs, "survives closing the browser" lasts that long.
+- **Short prefixes.** On the Cloudflare image a listing fails once its prefix
+  reaches about 50 bytes (binding document, section 9, gap 12), so keep the part
+  before your items short.
 
 ## Handing this to a coding agent
 
@@ -85,3 +129,6 @@ Both runs reached a working app in eight tool calls.
 - **A guaranteed delete.** A node on the released packages cannot be sent one
   over HTTP (binding document, section 9, gap 2).
 - **History.** An observer that was away does not learn what it missed.
+- **Durability you can ask about.** A node does not say how long it keeps
+  outputs or whether they survive a restart, except in its own free-form
+  `details`.
