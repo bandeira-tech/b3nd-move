@@ -362,9 +362,11 @@ client has to be told which one a node speaks.
 
 ## 9. Known gaps
 
-Observed against `b3nd-core` 0.26.1, `b3nd-move` 0.21.0 and `b3nd-save` 0.14.0
-on 2026-12-18. The conformance runner checks the ones it can see from outside
-(1, 2, 3, 4, 6, 9, 11 and 12) and reports each as a gap, not a failure.
+Observed on 2026-12-18 against two nodes on released packages: one run by `bnd`
+0.5.1 (`b3nd-core` 0.26.1, `b3nd-save` 0.14.0 and the `b3nd-move` 0.20 line that
+CLI pins), and the `b3nd-free` Cloudflare image on `b3nd-move` 0.21.0. The
+conformance runner checks the ones it can see from outside (1, 2, 3, 4, 6, 9, 11
+and 12) and reports each as a gap, not a failure.
 
 1. **A released node does not say which codec or version it speaks.** `status()`
    in `b3nd-move` 0.21.0 carries neither. From the next release `httpApi` adds

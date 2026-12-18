@@ -44,14 +44,15 @@ Results on 2026-12-18, one line per node:
 
 | Node                                                                        | Result                                                       |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `node.rig.ts`: released packages, memory store                              | must 12/12 · profile 4/4 · gaps 6 open, 2 closed             |
+| `node.rig.ts` run by `bnd` 0.5.1: released packages, memory store           | must 12/12 · profile 4/4 · gaps 6 open, 2 closed             |
 | the `b3nd-free` Cloudflare image on current releases, Durable Object SQLite | must 12/12 · profile 4/4 · gaps 8 open, 0 closed             |
 | a node written from the document alone (one file over SQLite, no `observe`) | must 11/11 (1 skipped) · profile 4/4 · gaps 1 open, 7 closed |
 
-The released packages are `b3nd-core` 0.26.1, `b3nd-move` 0.21.0 and `b3nd-save`
-0.14.0. With this branch and `b3nd-save`'s `fix/count-through-bytes-mapper` the
-first node closes four more gaps (the wire name, the delete, the count, the
-grammar error) and reads `gaps 2 open, 6 closed`.
+The released packages are `b3nd-core` 0.26.1 and `b3nd-save` 0.14.0, with
+`b3nd-move` 0.21.0 on the Cloudflare image and the 0.20 line under `bnd` 0.5.1.
+With this branch and `b3nd-save`'s `fix/count-through-bytes-mapper` the first
+node closes four more gaps (the wire name, the delete, the count, the grammar
+error) and reads `gaps 2 open, 6 closed`.
 
 ## Move a prefix between two nodes
 
@@ -70,8 +71,10 @@ what arrived intact, which makes it a move. That needs a source that takes the
 frame form of the receive body (binding document, section 4): a node built from
 this branch with `deletes: true` does, the released one does not. It removes
 nothing if the two nodes turn out to be one store, and nothing that changed on
-the source after it was copied. Checked on 2026-12-18: 4 of 4 moved and then
-removed from a node built from this branch.
+the source after it was copied. There is no conditional delete in the protocol,
+so a write landing in the instant between its last read and the delete is lost:
+move a prefix nobody else is writing to. Checked on 2026-12-18: 4 of 4 moved and
+then removed from a node built from this branch.
 
 ## What the second node taught the runner
 

@@ -222,3 +222,21 @@ Deno.test("ack settled: a refusal it cannot attribute refuses the whole batch", 
   assertEquals(results.map((r) => r.accepted), [false, false]);
   assertEquals(results[0].error?.includes("no room"), true);
 });
+
+Deno.test("ack settled: a pipeline that never answers is bounded too", async () => {
+  // Not even the pipeline acknowledgement arrives: a hook that never returns.
+  const frozen = {
+    receive() {
+      return Object.assign(new Promise<ReceiveResult[]>(() => {}), {
+        on() {},
+        settled: new Promise(() => {}),
+      });
+    },
+  } as unknown as ProtocolInterfaceNode;
+  const results = await receiveSettled({ timeoutMs: 20 })(
+    frozen,
+    [[["mem://a", enc.encode("1")], ["mem://b", enc.encode("2")]]],
+    never,
+  );
+  assertEquals(results.map((r) => r.accepted), [false, false]);
+});

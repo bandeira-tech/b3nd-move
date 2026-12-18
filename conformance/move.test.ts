@@ -86,3 +86,15 @@ Deno.test("move: without deleteSource nothing is removed", async () => {
   ]);
   assertEquals(from.held.size, 1);
 });
+
+Deno.test("move: a destination that cannot delete keeps the check mark, and the report says so", async () => {
+  const from = node({ [`${P}/a`]: "1" });
+  const to = node();
+  const receive = to.receive.bind(to);
+  // This destination ignores deletes, like a node on the released packages.
+  to.receive = (outputs) => receive(outputs.filter(([, p]) => p !== null));
+  const report: any = await copyPrefix(from, to, P, { deleteSource: true });
+  assertEquals([report.moved, report.removed], [1, 1]);
+  assertEquals(report.markLeft?.startsWith(`${P}/.move-check-`), true);
+  assertEquals(to.held.has(report.markLeft), true);
+});

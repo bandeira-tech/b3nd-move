@@ -50,6 +50,9 @@ console.log(
       : `\nThe source still holds its copy. Pass --delete-source to remove it.`) +
     (deleteSource && report.remaining
       ? `\n${report.remaining} outputs are still listed under the prefix on the source.`
+      : "") +
+    (report.markLeft
+      ? `\nThe destination would not remove the check mark: ${report.markLeft}`
       : ""),
 );
 Deno.exit(report.failed > 0 || report.total === 0 ? 1 : 0);

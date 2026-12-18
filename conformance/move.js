@@ -16,30 +16,45 @@ const same = (a, b) =>
 
 /**
  * Are `from` and `to` the same store? Writes a mark to `to` and looks for
- * it on `from`. Returns a reason to refuse a delete, or null when the two
- * are distinct. If the check itself cannot be made, that is a reason too.
+ * it on `from`. Answers `{ reason, markLeft }`: `reason` is why a delete
+ * must be refused, or null when the two are distinct (if the check itself
+ * cannot be made, that is a reason too); `markLeft` is the mark's URI when
+ * the destination would not take it back, so the caller can say so.
  */
 async function sameStore(from, to, root) {
   const mark = `${root}/.move-check-${crypto.randomUUID()}`;
+  let written = false;
+  let reason;
   try {
     const [answer] = await to.receive([[
       mark,
       new TextEncoder().encode("move check"),
     ]]);
     if (!answer?.accepted) {
-      return "could not check that the two nodes are distinct";
+      return { reason: "could not check that the two nodes are distinct" };
     }
+    written = true;
     const [[, seen]] = await from.read([mark]);
-    // Best effort: take the mark back off the destination.
-    await to.receive([[mark, null]]).catch(() => {});
-    return seen === null
+    reason = seen === null
       ? null
       : "the source and the destination are the same store";
   } catch (e) {
-    return `could not check that the two nodes are distinct: ${
+    reason = `could not check that the two nodes are distinct: ${
       e?.message ?? e
     }`;
   }
+  // Take the mark back off the destination, and look whether it went.
+  let markLeft;
+  if (written) {
+    try {
+      await to.receive([[mark, null]]);
+      const [[, still]] = await to.read([mark]);
+      if (still !== null) markLeft = mark;
+    } catch {
+      markLeft = mark;
+    }
+  }
+  return { reason, markLeft };
 }
 
 /**
@@ -47,7 +62,7 @@ async function sameStore(from, to, root) {
  * @param to     node to copy into:   { receive, read }
  * @param prefix URI prefix, e.g. "mutable://open/notes/alice"
  * @param opts   { batch?: number, deleteSource?: boolean, onProgress?: (row) => void }
- * @returns { prefix, total, moved, failed, removed, deleteRefused, remaining,
+ * @returns { prefix, total, moved, failed, removed, deleteRefused, markLeft, remaining,
  *            rows: [{ uri, bytes, ok, error?, removed?, kept? }] }
  */
 export async function copyPrefix(from, to, prefix, opts = {}) {
@@ -120,14 +135,22 @@ export async function copyPrefix(from, to, prefix, opts = {}) {
   //       byte for byte, and deleting "the source" would then delete the
   //       only copy. A mark written to the destination must NOT be
   //       readable from the source.
-  //    b. The source still holds exactly the bytes that were copied. An
-  //       output that changed after it was read was never copied, and is
-  //       left alone.
+  //    b. The source still holds exactly the bytes that were copied, as of
+  //       a read made just before the delete. An output that changed after
+  //       it was copied was never copied, and is left alone.
   //    c. The delete is confirmed by reading the URI back as a miss.
+  //
+  //    What this cannot give: the protocol has no conditional delete, so a
+  //    write that lands between that last read and the delete is lost, and
+  //    (a) trusts the source to answer a read truthfully and at once. Move
+  //    a prefix nobody else is writing to.
   let removed = 0;
   let deleteRefused = null;
+  let markLeft = null;
   if (opts.deleteSource) {
-    deleteRefused = await sameStore(from, to, root);
+    const check = await sameStore(from, to, root);
+    deleteRefused = check.reason;
+    markLeft = check.markLeft ?? null;
     if (!deleteRefused) {
       const arrived = rows.filter((r) => r.ok);
       for (let i = 0; i < arrived.length; i += batch) {
@@ -178,6 +201,7 @@ export async function copyPrefix(from, to, prefix, opts = {}) {
     failed: rows.length - moved,
     removed,
     deleteRefused,
+    markLeft,
     remaining,
     rows,
   };

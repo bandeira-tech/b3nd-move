@@ -149,26 +149,39 @@ export function receiveSettled(
       });
     });
 
-    const results = await op;
+    // One deadline for the whole call. The rig's `settled` has no failure
+    // path (if dispatch itself throws, it never resolves), and the pipeline
+    // can stall too, on a hook or a program that never answers. Whichever
+    // stalls, the caller is answered, and the wait ends with the request.
+    let lost!: (v: "lost") => void;
+    const deadline = new Promise<"lost">((resolve) => (lost = resolve));
+    const timer = setTimeout(() => lost("lost"), timeoutMs);
+    const onAbort = () => lost("lost");
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) lost("lost");
 
-    // The rig's `settled` has no failure path: if dispatch itself throws,
-    // it never resolves. Bound the wait, and stop when the request does.
-    const settled = await new Promise<boolean>((resolve) => {
-      const timer = setTimeout(() => resolve(false), timeoutMs);
-      const done = (ok: boolean) => {
-        clearTimeout(timer);
-        resolve(ok);
-      };
-      signal?.addEventListener("abort", () => done(false), { once: true });
-      if (signal?.aborted) done(false);
-      Promise.resolve(op.settled).then(() => done(true), () => done(false));
-    });
-    if (!settled) {
-      const unconfirmed: ReceiveResult = {
-        accepted: false,
-        error: "not confirmed: the node did not finish storing in time",
-      };
-      return results.map((r) => (r.accepted ? unconfirmed : r));
+    const unconfirmed: ReceiveResult = {
+      accepted: false,
+      error: "not confirmed: the node did not finish storing in time",
+    };
+    let results: ReceiveResult[];
+    try {
+      const piped = await Promise.race([Promise.resolve(op), deadline]);
+      if (piped === "lost") return outputs.map(() => unconfirmed);
+      results = piped;
+      const settled = await Promise.race([
+        Promise.resolve(op.settled).then(
+          () => "settled" as const,
+          () => "lost" as const,
+        ),
+        deadline,
+      ]);
+      if (settled === "lost") {
+        return results.map((r) => (r.accepted ? unconfirmed : r));
+      }
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
     }
     if (refusals.length === 0) return results;
 
