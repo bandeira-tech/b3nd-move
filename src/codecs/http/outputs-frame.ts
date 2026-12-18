@@ -11,6 +11,9 @@
  *   - **receive body:** `application/octet-stream` carrying
  *     `bytes-list` framed payloads (lenSize=4), paired position-wise
  *     with the URIs in the `?u=` query (`../url-list.ts`).
+ *     Or, when a payload is `null` (a delete):
+ *     `application/vnd.b3nd.outputs-frame` carrying an outputs-frame,
+ *     whose URIs must equal the `?u=` list.
  *
  * Stream payloads from upstream stores (`b3nd-save` fs/s3/ipfs or
  * custom PINs whose backing medium streams) are materialized to
@@ -30,7 +33,11 @@
 
 import type { Output } from "@bandeira-tech/b3nd-core/types";
 import type { HttpBatchCodec } from "../../http/codec.ts";
-import { decodeOutputsFrame, encodeOutputsFrame } from "../outputs-frame.ts";
+import {
+  decodeOutputsFrame,
+  encodeOutputsFrame,
+  OUTPUTS_FRAME_TYPE,
+} from "../outputs-frame.ts";
 import { decodeUrlList } from "../url-list.ts";
 import { decodeBytesList } from "../bytes-list.ts";
 import { defaultScheduler, type Scheduler } from "../scheduler.ts";
@@ -66,6 +73,22 @@ export function httpOutputsFrame(
       }
       const uris = decodeUrlList(u);
       const body = new Uint8Array(await req.arrayBuffer());
+      const type = req.headers.get("content-type") ?? "";
+      if (type.toLowerCase().startsWith(OUTPUTS_FRAME_TYPE)) {
+        // The frame form: one slot per output, each with its own flag, so
+        // a slot can carry `null` (a delete). `u` still names every URI,
+        // in order, so whatever decides on `u` decides on the truth.
+        const outputs = decodeOutputsFrame(body);
+        if (
+          outputs.length !== uris.length ||
+          outputs.some(([uri], i) => uri !== uris[i])
+        ) {
+          throw new TypeError(
+            "httpOutputsFrame.decode: The frame's URIs do not match the ?u= list",
+          );
+        }
+        return outputs;
+      }
       const payloads = decodeBytesList(body, { lenSize: 4 });
       if (payloads.length !== uris.length) {
         throw new TypeError(

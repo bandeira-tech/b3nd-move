@@ -23,6 +23,15 @@
 
 import type { Output } from "@bandeira-tech/b3nd-core/types";
 
+/**
+ * Media type of a `receive` body that is itself an outputs-frame. The
+ * default receive body (`application/octet-stream`, a bytes-list) can only
+ * carry bytes; a frame carries a flag per slot, so it can also say "no
+ * payload" (`flag 0`, zero length = `null`), which the stores read as a
+ * delete.
+ */
+export const OUTPUTS_FRAME_TYPE = "application/vnd.b3nd.outputs-frame";
+
 const URI_MAX = 0xffff; // u16
 const PAYLOAD_MAX = 0xffffffff; // u32
 

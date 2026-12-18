@@ -159,6 +159,22 @@ that, so `accepted: true` does not yet mean stored. With `"settled"` the node
 answers once every connection has answered, and `accepted: true` means every
 connection the output went to accepted it.
 
+**A second body form, for deletes.** The bytes-list cannot say "no payload". A
+batch that deletes is sent as an outputs-frame (section 5) instead:
+
+```
+POST /api/v1/receive?u=<url-list of URIs>
+Content-Type: application/vnd.b3nd.outputs-frame
+
+<outputs-frame, one slot per output>
+```
+
+The frame's URIs MUST equal the `u` list, in order, so whatever decides on `u`
+decides on what the body says. A slot under `flag = 1` is a payload to store. A
+zero-length slot under `flag = 0` is `null`, which the `b3nd-save` stores read
+as a delete. A node that does not take this form answers `400`. This form is new
+in draft 0 and not in a release yet (section 9, gap 2).
+
 Worked example, writing `{"text":"hi"}` to the URI above:
 
 ```
@@ -349,9 +365,11 @@ gap, not a failure.
    in `b3nd-move` 0.21.0 carries neither. From the next release `httpApi` adds
    `wire`, for example `{"binding":"b3nd-http/draft-0","codec":"outputs-frame"}`
    (section 3). The other transports do not yet.
-2. **A delete cannot be sent.** In process, `receive([[uri, null]])` deletes by
-   convention. The default codec's receive body carries bytes only, so `null`
-   has no representation and a caller cannot remove what it wrote.
+2. **A released node cannot be sent a delete.** In process,
+   `receive([[uri, null]])` deletes by convention. The bytes-list receive body
+   carries bytes only, so `null` had no representation and a caller could not
+   remove what it wrote. The frame form of the body (section 4) carries it, from
+   the next release; a released node answers it with `400`.
 3. **Full-format listings corrupt byte payloads.** `?fn=ls` and `?fn=find`
    without `format=uris` return outputs nested inside one JSON slot, and each
    nested byte payload arrives as an index-keyed object (`{"0":123,"1":34,…}`).

@@ -26,8 +26,8 @@ deno run --allow-net conformance/run.ts http://127.0.0.1:9942
 
 The runner writes only under `<prefix>/<random run id>/`. The default prefix is
 `mutable://open/b3nd-conformance`; pass `--prefix <uri>` if your node accepts
-writes somewhere else. It leaves its outputs behind, because the default codec
-cannot send a delete. Pass `--json` for machine output.
+writes somewhere else. It leaves its outputs behind. Pass `--json` for machine
+output.
 
 ## Reading the result
 
@@ -46,11 +46,12 @@ Results on 2026-12-18, one line per node:
 | --------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | `node.rig.ts`: released packages, memory store                              | must 12/12 · profile 4/4 · gaps 6 open, 2 closed             |
 | the `b3nd-free` Cloudflare image on current releases, Durable Object SQLite | must 12/12 · profile 4/4 · gaps 8 open, 0 closed             |
-| a node written from the document alone (one file over SQLite, no `observe`) | must 11/11 (1 skipped) · profile 4/4 · gaps 2 open, 6 closed |
+| a node written from the document alone (one file over SQLite, no `observe`) | must 11/11 (1 skipped) · profile 4/4 · gaps 1 open, 7 closed |
 
 The released packages are `b3nd-core` 0.26.1, `b3nd-move` 0.21.0 and `b3nd-save`
 0.14.0. With this branch and `b3nd-save`'s `fix/count-through-bytes-mapper` the
-first node closes three more gaps (the wire name, the count, the grammar error).
+first node closes four more gaps (the wire name, the delete, the count, the
+grammar error) and reads `gaps 2 open, 6 closed`.
 
 ## Move a prefix between two nodes
 
@@ -64,8 +65,11 @@ knows about the other, and they do not have to be the same software. On
 2026-12-18 it moved a prefix from the reference node (`node.rig.ts`, in memory)
 to the node written from the document (a SQLite table), 4 of 4 outputs intact.
 
-It copies. It cannot remove the outputs from the source, because the default
-codec cannot send a delete (binding document, section 9, gap 2).
+By default it copies. With `--delete-source` it then removes from the source
+what arrived intact, which makes it a move. That needs a source that takes the
+frame form of the receive body (binding document, section 4): a node built from
+this branch does, the released one does not. Checked on 2026-12-18: 4 of 4 moved
+and then removed from a node built from this branch.
 
 ## What the second node taught the runner
 

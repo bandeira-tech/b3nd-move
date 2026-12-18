@@ -5,9 +5,10 @@
 // receive, read back, compare. Neither node has to know about the other,
 // and neither has to be the same software.
 //
-// What it does not do: remove the outputs from the source. The default
-// HTTP codec cannot send a delete (docs/http-binding.md, section 9, gap
-// 2), so the source keeps its copy until its operator removes it.
+// By default it copies. With `deleteSource` it then removes from the
+// source what arrived intact, which makes it a move. That needs a source
+// that accepts the frame form of the receive body (docs/http-binding.md,
+// section 4); a source that does not refuses, and keeps its copy.
 
 const same = (a, b) =>
   a instanceof Uint8Array && b instanceof Uint8Array &&
@@ -17,8 +18,8 @@ const same = (a, b) =>
  * @param from   node to copy out of: { read }
  * @param to     node to copy into:   { receive, read }
  * @param prefix URI prefix, e.g. "mutable://open/notes/alice"
- * @param opts   { batch?: number, onProgress?: (row) => void }
- * @returns { prefix, total, moved, failed, rows: [{ uri, bytes, ok, error? }] }
+ * @param opts   { batch?: number, deleteSource?: boolean, onProgress?: (row) => void }
+ * @returns { prefix, total, moved, failed, removed, rows: [{ uri, bytes, ok, error?, removed? }] }
  */
 export async function copyPrefix(from, to, prefix, opts = {}) {
   const batch = opts.batch ?? 32;
@@ -78,11 +79,35 @@ export async function copyPrefix(from, to, prefix, opts = {}) {
   }
 
   const moved = rows.filter((r) => r.ok).length;
+
+  // 5. Only on request, and only for what arrived intact: remove it from
+  //    the source. Needs a source that takes the frame body (a delete is a
+  //    null payload); one that does not refuses, and the copy stays.
+  let removed = 0;
+  if (opts.deleteSource && typeof from.receive === "function") {
+    const arrived = rows.filter((r) => r.ok);
+    for (let i = 0; i < arrived.length; i += batch) {
+      const slice = arrived.slice(i, i + batch);
+      try {
+        const results = await from.receive(slice.map((r) => [r.uri, null]));
+        const gone = new Map(await from.read(slice.map((r) => r.uri)));
+        slice.forEach((row, j) => {
+          row.removed = results[j]?.accepted === true &&
+            gone.get(row.uri) === null;
+          if (row.removed) removed++;
+        });
+      } catch (e) {
+        for (const row of slice) row.removeError = String(e?.message ?? e);
+      }
+    }
+  }
+
   return {
     prefix: root,
     total: uris.length,
     moved,
     failed: rows.length - moved,
+    removed,
     rows,
   };
 }
