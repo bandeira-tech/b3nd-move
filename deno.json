@@ -89,6 +89,7 @@
       "src/**/_conformance/",
       "src/**/_browser/",
       "tests/",
+      "conformance/",
       "dev/",
       "node_modules/",
       "npm/",

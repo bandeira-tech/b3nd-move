@@ -1,0 +1,58 @@
+# Conformance
+
+Three small files that let anyone check a b3nd node from the outside, and that
+double as proof the wire is small enough to reimplement.
+
+| File                           | What it is                                                                                                                                                                                     |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`pin.js`](./pin.js)           | A client for the HTTP binding with no dependencies and no b3nd imports. About 200 lines. Runs in a browser, Deno and Node 20+. Written from [`docs/http-binding.md`](../docs/http-binding.md). |
+| [`run.ts`](./run.ts)           | The black-box runner. Talks to a node only through `pin.js` and raw `fetch`.                                                                                                                   |
+| [`node.rig.ts`](./node.rig.ts) | The smallest standard node: one in-memory bytes store behind the three verbs. Something to run the runner against.                                                                             |
+
+## Check a node
+
+```sh
+deno run --allow-net conformance/run.ts https://your-node.example
+```
+
+Start a local one first if you have none:
+
+```sh
+deno install --global -A -n bnd jsr:@bandeira-tech/b3nd-cli
+bnd node --rig conformance/node.rig.ts --http=127.0.0.1:9942 --cors '*'
+deno run --allow-net conformance/run.ts http://127.0.0.1:9942
+```
+
+The runner writes only under `<prefix>/<random run id>/`. The default prefix is
+`mutable://open/b3nd-conformance`; pass `--prefix <uri>` if your node accepts
+writes somewhere else. It leaves its outputs behind, because the default codec
+cannot send a delete. Pass `--json` for machine output.
+
+## Reading the result
+
+| Kind      | Meaning                                                                                                    | A failure           |
+| --------- | ---------------------------------------------------------------------------------------------------------- | ------------------- |
+| `must`    | The binding document says MUST.                                                                            | exits 1             |
+| `profile` | The listing grammar shared by the `b3nd-save` stores. Skipped when `status().fns` does not advertise it.   | exits 1             |
+| `gap`     | A known gap from section 9 of the binding document. `open` while it reproduces, `closed` once it does not. | never fails the run |
+
+The gap checks exist so the document and the code cannot drift apart quietly.
+When a gap reads `closed`, the fix has landed and section 9 is out of date.
+
+Result against `node.rig.ts` on 2026-12-18 (`b3nd-core` 0.26.1, `b3nd-move`
+0.21.0, `b3nd-save` 0.14.0):
+
+```
+must 12/12 · profile 3/3 · gaps 5 open, 0 closed
+```
+
+## Why a second client
+
+`pin.js` is deliberately not the `HttpClient` from this package. Two independent
+readings of one document are the cheapest test that the document is complete. If
+`pin.js` and `HttpClient` ever disagree about a node, one of them is wrong about
+the binding, and that disagreement is the finding.
+
+This is separate from the transport plugs under `src/*/_conformance/`. Those
+boot our own server and client together and prove the pair agrees with itself.
+The runner here proves a node agrees with the document.
