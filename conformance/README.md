@@ -43,14 +43,14 @@ Result against `node.rig.ts` on 2026-12-18 (`b3nd-core` 0.26.1, `b3nd-move`
 0.21.0, `b3nd-save` 0.14.0):
 
 ```
-must 12/12 · profile 3/3 · gaps 6 open, 0 closed
+must 12/12 · profile 4/4 · gaps 6 open, 0 closed
 ```
 
 Result the same day against a second node written from the document alone (a
-single-file function over a key-value store, no b3nd imports, no `observe`):
+single-file function over a SQLite table, no b3nd imports, no `observe`):
 
 ```
-must 11/11 (1 skipped) · profile 3/3 · gaps 2 open, 4 closed
+must 11/11 (1 skipped) · profile 4/4 · gaps 2 open, 4 closed
 ```
 
 ## Move a prefix between two nodes
@@ -63,11 +63,19 @@ deno run --allow-net conformance/move.ts <from-url> <to-url> <prefix>
 hands it to another node, reads it back and compares byte for byte. Neither node
 knows about the other, and they do not have to be the same software. On
 2026-12-18 it moved a prefix from the reference node (`node.rig.ts`, in memory)
-to the node written from the document (a key-value store), 4 of 4 outputs
-intact.
+to the node written from the document (a SQLite table), 4 of 4 outputs intact.
 
 It copies. It cannot remove the outputs from the source, because the default
 codec cannot send a delete (binding document, section 9, gap 2).
+
+## What the second node taught the runner
+
+The second node first stored its outputs in an eventually consistent key-value
+store. It passed every check, and the demo's move still found nothing to copy:
+the store had been asked to list the prefix while it was empty, and kept
+answering "empty" for up to a minute after the writes. The check "a listing sees
+a write made after the prefix was listed empty" exists because of that. The node
+moved to SQLite.
 
 ## Why a second client
 

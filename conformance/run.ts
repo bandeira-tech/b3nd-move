@@ -357,6 +357,30 @@ await profile(
 );
 
 await profile(
+  "a listing sees a write made after the prefix was listed empty",
+  hasFind,
+  async () => {
+    // A store whose listings lag its writes passes every other check and
+    // still breaks a move: the listing a copy starts from comes back
+    // empty. Listing first is what exposes it, because that is when such a
+    // store caches "nothing here".
+    const prefix = `${root}/late`;
+    const [[, before]] = await pin.read([`${prefix}/?fn=find&format=uris`]);
+    expect(
+      Array.isArray(before) && before.length === 0,
+      `expected [] before the write, got ${brief(before)}`,
+    );
+    await pin.receive([[`${prefix}/1`, toBytes(1)]]);
+    const [[, after]] = await pin.read([`${prefix}/?fn=find&format=uris`]);
+    expect(
+      Array.isArray(after) && (after as string[]).includes(`${prefix}/1`),
+      `the listing still answers ${brief(after)} after an accepted write`,
+    );
+    return "listed empty, wrote, listed again: the write is there";
+  },
+);
+
+await profile(
   "a wildcard without fn= is refused",
   hasLs || hasFind,
   async () => {
