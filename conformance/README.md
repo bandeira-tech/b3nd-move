@@ -46,18 +46,17 @@ Results on 2026-12-18, one line per node:
 
 | Node                                                                        | Result                                                       |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `node.rig.ts` run by `bnd` 0.5.1: released packages, memory store           | must 12/12 · profile 4/4 · gaps 6 open, 3 closed             |
-| the `b3nd-free` Cloudflare image on current releases, Durable Object SQLite | must 12/12 · profile 4/4 · gaps 9 open, 0 closed             |
-| a node written from the document alone (one file over SQLite, no `observe`) | must 11/11 (1 skipped) · profile 4/4 · gaps 1 open, 8 closed |
+| `node.rig.ts` run by `bnd` 0.5.1: released packages, memory store           | must 12/12 · profile 4/4 · gaps 5 open, 3 closed             |
+| the `b3nd-free` Cloudflare image on current releases, Durable Object SQLite | must 12/12 · profile 4/4 · gaps 8 open, 0 closed             |
+| a node written from the document alone (one file over SQLite, no `observe`) | must 11/11 (1 skipped) · profile 4/4 · gaps 1 open, 7 closed |
 
 The released packages are `b3nd-core` 0.26.1 and `b3nd-save` 0.14.0, with
 `b3nd-move` 0.21.0 on the Cloudflare image and the 0.20 line under `bnd` 0.5.1.
 With this branch and `b3nd-save`'s `fix/count-through-bytes-mapper` the first
-node closes four more gaps (the wire name, the delete, the count, the grammar
-error) and reads `gaps 2 open, 7 closed`. With the same `b3nd-save` branch
-applied by hand to the Cloudflare image's installed package, that image closes
-two (the long prefix and the case of a prefix) and reads
-`gaps 7 open, 2 closed`.
+node closes three more gaps (the wire name, the count, the grammar error) and
+reads `gaps 2 open, 6 closed`. With the same `b3nd-save` branch applied by hand
+to the Cloudflare image's installed package, that image closes two (the long
+prefix and the case of a prefix) and reads `gaps 6 open, 2 closed`.
 
 ## Move a prefix between two nodes
 
@@ -71,15 +70,30 @@ knows about the other, and they do not have to be the same software. On
 2026-12-18 it moved a prefix from the reference node (`node.rig.ts`, in memory)
 to the node written from the document (a SQLite table), 4 of 4 outputs intact.
 
-By default it copies. With `--delete-source` it then removes from the source
-what arrived intact, which makes it a move. That needs a source that takes the
-frame form of the receive body (binding document, section 4): a node built from
-this branch with `deletes: true` does, the released one does not. It removes
-nothing if the two nodes turn out to be one store, and nothing that changed on
-the source after it was copied. There is no conditional delete in the protocol,
-so a write landing in the instant between its last read and the delete is lost:
-move a prefix nobody else is writing to. Checked on 2026-12-18: 4 of 4 moved and
-then removed from a node built from this branch.
+The command copies and nothing more, because the protocol has no delete: a
+sender cannot make a node forget, or check that it has. Asking the source to
+stop serving what was copied is an agreement between the caller and that node,
+and it differs from node to node. So it is an option of `copyPrefix` in
+`move.js`, where the caller says how the retraction is spelled:
+
+```js
+await copyPrefix(from, to, prefix, {
+  retract: {
+    // this source takes an output under another scheme as a retraction
+    from: (uri) => [uri.replace(/^mutable:/, "retract:"), toBytes("moved")],
+  },
+});
+```
+
+It then sends one retraction for each output that arrived intact and reads it
+back. A miss on that read is all a mover can see; whether the bytes are gone is
+the source's word. It retracts nothing if the two nodes turn out to be one
+store, and nothing that changed on the source after it was copied. Nothing in
+the protocol makes a retraction conditional, so a write landing in the instant
+between its last read and the retraction is lost: move a prefix nobody else is
+writing to. The demo on b3nd.org moves notes this way in both directions,
+between a store in the browser (which takes a null payload, in process) and the
+node written from the document (which takes `retract://…`).
 
 ## What the second node taught the runner
 

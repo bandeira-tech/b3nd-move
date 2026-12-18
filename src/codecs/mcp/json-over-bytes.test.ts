@@ -88,7 +88,7 @@ Deno.test("json-over-bytes: a resource read is readable too", async () => {
   assertEquals(JSON.parse(item.resource.text ?? "null"), { text: "hi" });
 });
 
-Deno.test("json-over-bytes: a message without a payload is refused, never a delete", () => {
+Deno.test("json-over-bytes: a message without a payload is refused, never read as null", () => {
   const codec = mcpJsonOverBytes();
   for (const messages of [[["mutable://open/n/1"]], [[]], [["", 1]], ["x"]]) {
     assertThrows(() => codec.decodeReceiveArgs({ messages }), TypeError);

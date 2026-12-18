@@ -14,8 +14,9 @@
  *
  *   on `b3nd_receive`  a JSON payload is encoded to its UTF-8 JSON bytes;
  *                      `{ "$bytes": "<base64>" }` becomes those bytes;
- *                      `null` stays `null` (delete, by the stores'
- *                      convention)
+ *                      `null` stays `null`: it is handed on as it came,
+ *                      and what a node makes of it is that node's
+ *                      agreement with its callers
  *   on `b3nd_read`     bytes that hold JSON come back as that JSON;
  *                      other bytes come back as `{ "$bytes": "<base64>" }`;
  *                      a miss stays `null`; listings are walked, so a
@@ -51,7 +52,7 @@ function isBytesTag(v: unknown): v is { $bytes: string } {
     Object.keys(v).length === 1;
 }
 
-/** What the caller sent → what the node stores. Only an explicit null deletes. */
+/** What the caller sent → what the node is handed. An explicit null is not encoded. */
 function toStored(payload: unknown): unknown {
   if (payload === null) return null;
   if (payload instanceof Uint8Array) return payload;
@@ -105,8 +106,8 @@ export function mcpJsonOverBytes(
     decodeReceiveArgs(args) {
       return base.decodeReceiveArgs(args).map((message, i): Output => {
         // A message with no payload must not read as "payload: null": the
-        // stores take null as a delete. Nothing upstream enforces the tool
-        // schema, so the shape is checked here.
+        // b3nd-save stores stop serving a URI on null. Nothing upstream
+        // enforces the tool schema, so the shape is checked here.
         const tuple = message as unknown;
         if (
           !Array.isArray(tuple) || tuple.length !== 2 ||

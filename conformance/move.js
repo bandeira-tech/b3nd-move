@@ -5,10 +5,20 @@
 // receive, read back, compare. Neither node has to know about the other,
 // and neither has to be the same software.
 //
-// By default it copies. With `deleteSource` it then removes from the
-// source what arrived intact, which makes it a move. That needs a source
-// that accepts the frame form of the receive body (docs/http-binding.md,
-// section 4); a source that does not refuses, and keeps its copy.
+// By default it copies. The protocol has no delete: a sender cannot make a
+// node forget, or check that it has. What two parties can do is agree on an
+// output that means "stop serving this", and that agreement differs from
+// node to node (a null payload in process, a URI under another scheme, a
+// payload both sides read as void). So the caller says how it is spelled:
+//
+//   retract: {
+//     from: (uri) => [uri2, payload],   // the agreement with the source
+//     to:   (uri) => [uri2, payload],   // optional, with the destination
+//   }
+//
+// With `retract.from` this sends one retraction for each output that
+// arrived intact, then reads it back. A miss on that read is all a mover
+// can see; whether the bytes are gone is the source's word.
 
 const same = (a, b) =>
   a instanceof Uint8Array && b instanceof Uint8Array &&
@@ -16,12 +26,13 @@ const same = (a, b) =>
 
 /**
  * Are `from` and `to` the same store? Writes a mark to `to` and looks for
- * it on `from`. Answers `{ reason, markLeft }`: `reason` is why a delete
- * must be refused, or null when the two are distinct (if the check itself
+ * it on `from`. Answers `{ reason, markLeft }`: `reason` is why nothing may
+ * be retracted, or null when the two are distinct (if the check itself
  * cannot be made, that is a reason too); `markLeft` is the mark's URI when
- * the destination would not take it back, so the caller can say so.
+ * it is still served by the destination afterwards, so the caller can say
+ * so. Taking it back needs the destination's own agreement (`retractTo`).
  */
-async function sameStore(from, to, root) {
+async function sameStore(from, to, root, retractTo) {
   const mark = `${root}/.move-check-${crypto.randomUUID()}`;
   let written = false;
   let reason;
@@ -43,15 +54,19 @@ async function sameStore(from, to, root) {
       e?.message ?? e
     }`;
   }
-  // Take the mark back off the destination, and look whether it went.
+  // Take the mark back off the destination, if we were told how, and look
+  // whether it went.
   let markLeft;
   if (written) {
-    try {
-      await to.receive([[mark, null]]);
-      const [[, still]] = await to.read([mark]);
-      if (still !== null) markLeft = mark;
-    } catch {
-      markLeft = mark;
+    markLeft = mark;
+    if (retractTo) {
+      try {
+        await to.receive([retractTo(mark)]);
+        const [[, still]] = await to.read([mark]);
+        if (still === null) markLeft = undefined;
+      } catch {
+        // it stays; the report says so
+      }
     }
   }
   return { reason, markLeft };
@@ -61,9 +76,10 @@ async function sameStore(from, to, root) {
  * @param from   node to copy out of: { read }
  * @param to     node to copy into:   { receive, read }
  * @param prefix URI prefix, e.g. "mutable://open/notes/alice"
- * @param opts   { batch?: number, deleteSource?: boolean, onProgress?: (row) => void }
- * @returns { prefix, total, moved, failed, removed, deleteRefused, markLeft, remaining,
- *            rows: [{ uri, bytes, ok, error?, removed?, kept? }] }
+ * @param opts   { batch?: number, onProgress?: (row) => void,
+ *                 retract?: { from: (uri) => Output, to?: (uri) => Output } }
+ * @returns { prefix, total, moved, failed, retracted, retractRefused, markLeft,
+ *            remaining, rows: [{ uri, bytes, ok, error?, retracted?, kept? }] }
  */
 export async function copyPrefix(from, to, prefix, opts = {}) {
   const batch = opts.batch ?? 32;
@@ -79,7 +95,7 @@ export async function copyPrefix(from, to, prefix, opts = {}) {
   }
   const uris = listed.filter((u) => typeof u === "string").sort();
   const rows = [];
-  // uri → the bytes that arrived intact, kept for the delete phase
+  // uri → the bytes that arrived intact, kept for the retraction phase
   const copied = new Map();
 
   for (let i = 0; i < uris.length; i += batch) {
@@ -127,31 +143,32 @@ export async function copyPrefix(from, to, prefix, opts = {}) {
 
   const moved = rows.filter((r) => r.ok).length;
 
-  // 5. Only on request: remove from the source what arrived intact. This
-  //    is the step that can lose data, so it refuses unless three things
-  //    hold.
+  // 5. Only when told how: ask the source to stop serving what arrived
+  //    intact. This is the step that can lose data, so it refuses unless
+  //    three things hold.
   //
   //    a. The two nodes are not one store. A copy onto itself verifies
-  //       byte for byte, and deleting "the source" would then delete the
-  //       only copy. A mark written to the destination must NOT be
-  //       readable from the source.
+  //       byte for byte, and retracting from "the source" would then
+  //       retract the only copy. A mark written to the destination must
+  //       NOT be readable from the source.
   //    b. The source still holds exactly the bytes that were copied, as of
-  //       a read made just before the delete. An output that changed after
-  //       it was copied was never copied, and is left alone.
-  //    c. The delete is confirmed by reading the URI back as a miss.
+  //       a read made just before the retraction. An output that changed
+  //       after it was copied was never copied, and is left alone.
+  //    c. The retraction is confirmed by reading the URI back as a miss.
   //
-  //    What this cannot give: the protocol has no conditional delete, so a
-  //    write that lands between that last read and the delete is lost, and
-  //    (a) trusts the source to answer a read truthfully and at once. Move
-  //    a prefix nobody else is writing to.
-  let removed = 0;
-  let deleteRefused = null;
+  //    What this cannot give: nothing in the protocol makes a retraction
+  //    conditional, so a write that lands between that last read and the
+  //    retraction is lost, and (a) trusts the source to answer a read
+  //    truthfully and at once. Move a prefix nobody else is writing to.
+  let retracted = 0;
+  let retractRefused = null;
   let markLeft = null;
-  if (opts.deleteSource) {
-    const check = await sameStore(from, to, root);
-    deleteRefused = check.reason;
+  const retractFrom = opts.retract?.from;
+  if (retractFrom) {
+    const check = await sameStore(from, to, root, opts.retract.to);
+    retractRefused = check.reason;
     markLeft = check.markLeft ?? null;
-    if (!deleteRefused) {
+    if (!retractRefused) {
       const arrived = rows.filter((r) => r.ok);
       for (let i = 0; i < arrived.length; i += batch) {
         const slice = arrived.slice(i, i + batch);
@@ -167,14 +184,17 @@ export async function copyPrefix(from, to, prefix, opts = {}) {
           }
           if (unchanged.length === 0) continue;
           const results = await from.receive(
-            unchanged.map((r) => [r.uri, null]),
+            unchanged.map((r) => retractFrom(r.uri)),
           );
           const gone = new Map(await from.read(unchanged.map((r) => r.uri)));
           unchanged.forEach((row, j) => {
-            row.removed = results[j]?.accepted === true &&
+            row.retracted = results[j]?.accepted === true &&
               gone.get(row.uri) === null;
-            if (row.removed) removed++;
-            else row.kept = results[j]?.error ?? "the source did not remove it";
+            if (row.retracted) retracted++;
+            else {
+              row.kept = results[j]?.error ??
+                "the source still serves it";
+            }
           });
         } catch (e) {
           for (const row of slice) row.kept ??= String(e?.message ?? e);
@@ -184,7 +204,7 @@ export async function copyPrefix(from, to, prefix, opts = {}) {
   }
 
   // 6. What the source lists now. A node may cap a listing, so "everything
-  //    listed was moved" is not "everything was moved": after a delete,
+  //    listed was moved" is not "everything was moved": after a retraction,
   //    anything still listed was not part of this move.
   let remaining = null;
   try {
@@ -199,8 +219,8 @@ export async function copyPrefix(from, to, prefix, opts = {}) {
     total: uris.length,
     moved,
     failed: rows.length - moved,
-    removed,
-    deleteRefused,
+    retracted,
+    retractRefused,
     markLeft,
     remaining,
     rows,

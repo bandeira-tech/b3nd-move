@@ -80,8 +80,9 @@ server from this package. `bnd` does not use them yet: it pins the released
 - **`mcpJsonOverBytes()`** (`./codecs/mcp`): the same translation as the rig
   above, at the transport's edge. A JSON payload is stored as its JSON bytes,
   stored JSON bytes are read back as JSON, other bytes as
-  `{ "$bytes": "<base64>" }`, and an explicit `null` still deletes (a message
-  with no payload is refused). It gives up byte identity; `mcpResourcePerSlot`
+  `{ "$bytes": "<base64>" }`, and an explicit `null` is handed on as `null` (a
+  message with no payload is refused); what a node makes of it is that node's
+  agreement with its callers. It gives up byte identity; `mcpResourcePerSlot`
   keeps it.
 - **`ack: "settled"`** on `buildMcpServer` / `mcpHttpApi`: `b3nd_receive`
   answers once every connection has answered, so `accepted: true` means stored.

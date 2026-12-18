@@ -25,7 +25,7 @@
  *
  * `receive` payloads must be `Uint8Array` — the producing app
  * encodes once at its own boundary using whatever schema it shares
- * with the consumer — or `null`, which the stores read as a delete. No schema validation happens here; only at the
+ * with the consumer. No schema validation happens here; only at the
  * edges where the schema is known.
  */
 
@@ -37,10 +37,6 @@ import type {
 } from "@bandeira-tech/b3nd-core/types";
 import { RequestError, TimeoutError, TransportError } from "../errors.ts";
 import { encodeBytesList } from "../codecs/bytes-list.ts";
-import {
-  encodeOutputsFrame,
-  OUTPUTS_FRAME_TYPE,
-} from "../codecs/outputs-frame.ts";
 import { encodeUrlList } from "../codecs/url-list.ts";
 import type { HttpBatchCodec } from "./codec.ts";
 
@@ -195,7 +191,7 @@ export class HttpClient implements ProtocolInterfaceNode {
       if (!uri || typeof uri !== "string") {
         return { accepted: false, error: "Output URI is required" };
       }
-      if (payload !== null && !(payload instanceof Uint8Array)) {
+      if (!(payload instanceof Uint8Array)) {
         return {
           accepted: false,
           error: "Payload must be Uint8Array",
@@ -206,12 +202,12 @@ export class HttpClient implements ProtocolInterfaceNode {
 
     const validIndices: number[] = [];
     const validUris: string[] = [];
-    const validPayloads: (Uint8Array | null)[] = [];
+    const validPayloads: Uint8Array[] = [];
     for (let i = 0; i < msgs.length; i++) {
       if (results[i] === null) {
         validIndices.push(i);
         validUris.push(msgs[i][0]);
-        validPayloads.push(msgs[i][1] as Uint8Array | null);
+        validPayloads.push(msgs[i][1] as Uint8Array);
       }
     }
     if (validUris.length === 0) return results as ReceiveResult[];
@@ -221,22 +217,14 @@ export class HttpClient implements ProtocolInterfaceNode {
       // Cast around lib.dom's `BodyInit` insisting on `ArrayBuffer`
       // (not `ArrayBufferLike`) for typed-array bodies. `fetch`
       // accepts the Uint8Array fine at runtime.
-      // Bytes travel as a bytes-list. A batch that deletes (a `null`
-      // payload) has no way to say so in that form, so it travels as an
-      // outputs-frame instead, where each slot carries its own flag.
-      const deletes = validPayloads.some((p) => p === null);
-      const body = (deletes
-        ? encodeOutputsFrame(
-          validUris.map((uri, j): Output => [uri, validPayloads[j]]),
-        )
-        : encodeBytesList(
-          validPayloads as Uint8Array[],
-          { lenSize: 4 },
-        )) as unknown as BodyInit;
+      const body = encodeBytesList(
+        validPayloads,
+        { lenSize: 4 },
+      ) as unknown as BodyInit;
       const response = await this.request(`/api/v1/receive?u=${u}`, {
         method: "POST",
         body,
-        contentType: deletes ? OUTPUTS_FRAME_TYPE : "application/octet-stream",
+        contentType: "application/octet-stream",
       }, "receive");
 
       if (!response.ok) {

@@ -14,7 +14,7 @@
 //
 // A node is anything with four functions:
 //
-//   receive(outputs)          -> Promise<{accepted, error?}[]>   (a null payload deletes)
+//   receive(outputs)          -> Promise<{accepted, error?}[]>
 //   read(locators)            -> Promise<[locator, payload][]>
 //   observe(locators, signal) -> AsyncIterable<string[]>
 //   status()                  -> Promise<{status, ...}>
@@ -98,33 +98,6 @@ export function decodeOutputsFrame(buf) {
   return out;
 }
 
-/** The receive body form that can carry a delete (binding, section 4). */
-export const OUTPUTS_FRAME_TYPE = "application/vnd.b3nd.outputs-frame";
-
-/** Inverse of decodeOutputsFrame, for bytes and null payloads. */
-export function encodeOutputsFrame(outputs) {
-  const parts = outputs.map(([uri, payload]) => ({
-    flag: payload instanceof Uint8Array ? 1 : 0,
-    u: te.encode(uri),
-    p: payload instanceof Uint8Array
-      ? payload
-      : te.encode(JSON.stringify(payload ?? null)),
-  }));
-  const total = parts.reduce((n, { u, p }) => n + 7 + u.length + p.length, 0);
-  const buf = new Uint8Array(total);
-  const view = new DataView(buf.buffer);
-  let off = 0;
-  for (const { flag, u, p } of parts) {
-    buf[off] = flag;
-    view.setUint16(off + 1, u.length, false);
-    buf.set(u, off + 3);
-    view.setUint32(off + 3 + u.length, p.length, false);
-    buf.set(p, off + 7 + u.length);
-    off += 7 + u.length + p.length;
-  }
-  return buf;
-}
-
 // ── payload helpers (the app's edge, not the wire's) ────────────────
 
 /** The wire carries bytes. Apps that speak JSON encode once, here. */
@@ -188,25 +161,18 @@ export function httpPin(baseUrl, options = {}) {
         if (typeof uri !== "string" || uri === "") {
           throw new TypeError("Output URI must be a non-empty string");
         }
-        if (payload !== null && !(payload instanceof Uint8Array)) {
-          throw new TypeError("Payload must be bytes, or null to delete");
+        // The wire carries bytes and nothing else. There is no delete: a
+        // caller that wants a node to stop serving a URI sends whatever
+        // output the two of them agreed means that (binding, section 4).
+        if (!(payload instanceof Uint8Array)) {
+          throw new TypeError("Payload must be bytes");
         }
       }
       const u = encodeUrlList(outputs.map(([uri]) => uri));
-      // Bytes travel as a bytes-list. That form cannot say "no payload",
-      // so a batch that deletes travels as an outputs-frame instead.
-      const deletes = outputs.some(([, payload]) => payload === null);
       const res = await doFetch(`${base}/api/v1/receive?u=${u}`, {
         method: "POST",
-        headers: {
-          ...headers,
-          "Content-Type": deletes
-            ? OUTPUTS_FRAME_TYPE
-            : "application/octet-stream",
-        },
-        body: deletes
-          ? encodeOutputsFrame(outputs)
-          : encodeBytesList(outputs.map(([, payload]) => payload), 4),
+        headers: { ...headers, "Content-Type": "application/octet-stream" },
+        body: encodeBytesList(outputs.map(([, payload]) => payload), 4),
       });
       if (!res.ok) {
         // A wire failure is not a refusal: the call was never decided.

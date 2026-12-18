@@ -17,8 +17,10 @@
  *            the document and the code cannot drift apart silently.
  *
  * The runner writes only under `<prefix>/<random run id>/`. The default
- * prefix is `mutable://open/b3nd-conformance`. It cannot clean up after
- * itself: the default codec has no way to send a delete (gap 2).
+ * prefix is `mutable://open/b3nd-conformance`. It does not clean up after
+ * itself: the protocol has no delete, and what a node takes as a retraction
+ * is that node's own agreement with its callers, which the runner does not
+ * know.
  */
 
 // deno-lint-ignore-file no-explicit-any
@@ -406,26 +408,6 @@ await gap("1. status names the wire codec or protocol version", () => {
     keys.length === 0,
     keys.length ? `status carries ${brief(keys)}` : "no such field in status()",
   ]);
-});
-
-await gap("2. a delete can be sent", async () => {
-  // The bytes-list body has no way to say "no payload". The frame body
-  // (binding, section 4) does: a null payload, which the stores delete on.
-  const uri = `${root}/delete-me`;
-  await pin.receive([[uri, toBytes("x")]]);
-  try {
-    const [result] = await pin.receive([[uri, null]]);
-    const [[, payload]] = await pin.read([uri]);
-    const deleted = result?.accepted === true && payload === null;
-    return [
-      !deleted,
-      deleted
-        ? "a null payload in a frame body removed the output"
-        : `answered ${brief(result)}; the output then read ${brief(payload)}`,
-    ];
-  } catch (e) {
-    return [true, `the frame body was refused: ${brief((e as Error).message)}`];
-  }
 });
 
 await gap("3. full-format listings keep byte payloads intact", async () => {

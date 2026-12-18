@@ -159,25 +159,19 @@ that, so `accepted: true` does not yet mean stored. With `"settled"` the node
 answers once every connection has answered, and `accepted: true` means every
 connection the output went to accepted it.
 
-**A second body form, for deletes.** The bytes-list cannot say "no payload". A
-batch that deletes is sent as an outputs-frame (section 5) instead:
+**There is no delete.** A caller cannot make a node forget an output, and cannot
+check that it has. So the binding has one body form, it carries bytes, and it
+has no way to say "no payload". Removing is an agreement between the caller and
+the node, and it travels as an ordinary `receive`: an output both sides read as
+"stop serving this URI". The agreement can sit in the payload (two parties that
+store JSON may agree that the value `null` nullifies a URI), in the URI (an
+output sent to `retract://…` withdraws the same path under another scheme), or
+anywhere else a protocol on top puts it. A node keeps its side in a program and
+a handler, and the wire does not change. Both spellings are run over this
+binding in `src/http/removal-by-agreement.test.ts`.
 
-```
-POST /api/v1/receive?u=<url-list of URIs>
-Content-Type: application/vnd.b3nd.outputs-frame
-
-<outputs-frame, one slot per output>
-```
-
-The frame's URIs MUST equal the `u` list, in order, so whatever decides on `u`
-decides on what the body says. A slot under `flag = 1` is a payload to store. A
-slot under `flag = 0` MUST be `null` (the JSON text `null`, or zero length),
-which the `b3nd-save` stores read as a delete; any other JSON is malformed.
-
-Taking this form is the operator's choice, because it lets a remote caller
-remove outputs, which the bytes-only body never could
-(`httpOutputsFrame({ deletes: true })`). A node that does not take it answers
-`400`. The form is new in draft 0 and not in a release yet (section 9, gap 2).
+What the caller can observe afterwards is a `read` that misses. An empty payload
+is not a removal: it is stored and read back as empty bytes (section 5).
 
 Worked example, writing `{"text":"hi"}` to the URI above:
 
@@ -369,20 +363,16 @@ client has to be told which one a node speaks.
 Observed on 2026-12-18 against two nodes on released packages: one run by `bnd`
 0.5.1 (`b3nd-core` 0.26.1, `b3nd-save` 0.14.0 and the `b3nd-move` 0.20 line that
 CLI pins), and the `b3nd-free` Cloudflare image on `b3nd-move` 0.21.0. The
-conformance runner checks the ones it can see from outside (1, 2, 3, 4, 6, 9,
-11, 12 and 13) and reports each as a gap, not a failure.
+conformance runner checks the ones it can see from outside (1, 3, 4, 6, 9, 11,
+12 and 13) and reports each as a gap, not a failure.
 
 1. **A released node does not say which codec or version it speaks.** `status()`
    in `b3nd-move` 0.21.0 carries neither. From the next release `httpApi` adds
    `wire`, for example `{"binding":"b3nd-http/draft-0","codec":"outputs-frame"}`
    (section 3). The other transports do not yet.
-2. **A released node cannot be sent a delete.** In process,
-   `receive([[uri, null]])` deletes by convention. The bytes-list receive body
-   carries bytes only, so `null` had no representation and a caller could not
-   remove what it wrote. The frame form of the body (section 4) carries it, from
-   the next release and when the operator turns it on; a released node answers
-   it with `400`. A node does not announce whether it takes the frame form, so a
-   caller finds out by sending one.
+2. _Withdrawn._ This entry read "a released node cannot be sent a delete". It is
+   not a gap: the binding has no delete, and removing is an agreement carried by
+   `receive` (section 4). The number is kept so the others do not move.
 3. **Full-format listings corrupt byte payloads.** `?fn=ls` and `?fn=find`
    without `format=uris` return outputs nested inside one JSON slot, and each
    nested byte payload arrives as an index-keyed object (`{"0":123,"1":34,…}`).

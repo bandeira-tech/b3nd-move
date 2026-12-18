@@ -139,8 +139,11 @@ were also given this recipe, and built a shared checklist and a guestbook.
 - **Privacy.** A node that accepts anyone's writes lets anyone read them.
   Signing, encryption and access rules live above this layer, in `b3nd-canon`,
   and are not covered by this recipe.
-- **A guaranteed delete.** A node on the released packages cannot be sent one
-  over HTTP (binding document, section 9, gap 2).
+- **A delete.** There is none in the protocol, on purpose: a sender cannot make
+  a node forget, or check that it has. If your app needs items to go away, agree
+  with the node on an output that means "stop serving this" and send it with
+  `receive` (binding document, section 4), or write a value your own app reads
+  as removed. On a node you do not run, ask its operator what it takes.
 - **History.** An observer that was away does not learn what it missed.
 - **Durability you can ask about.** A node does not say how long it keeps
   outputs or whether they survive a restart, except in its own free-form

@@ -10,13 +10,6 @@ and this project adheres to
 
 ### Added
 
-- **A delete over HTTP, when the operator turns it on.** `HttpClient.receive`
-  accepts a `null` payload, which the stores read as a delete, and sends such a
-  batch as an outputs-frame (`Content-Type: application/vnd.b3nd.outputs-frame`)
-  whose URIs must equal the `?u=` list. A node takes that form only with
-  `httpOutputsFrame({ deletes: true })`, and then only bytes or `null` in it.
-  Off by default: an existing node keeps answering `400` to it, and bytes-only
-  batches are unchanged on the wire.
 - **`mcpJsonOverBytes()`, an MCP codec for a bytes node and a caller that speaks
   JSON.** With the default codec an assistant reads stored bytes as
   `{"0":123,…}` and its JSON writes never become bytes. This codec encodes a
