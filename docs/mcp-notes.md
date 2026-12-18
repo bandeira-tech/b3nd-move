@@ -85,6 +85,8 @@ server from this package. `bnd` does not use them yet: it pins the released
   keeps it.
 - **`ack: "settled"`** on `buildMcpServer` / `mcpHttpApi`: `b3nd_receive`
   answers once every connection has answered, so `accepted: true` means stored.
+  The wait is bounded, 30 seconds by default; past it an output is answered
+  `accepted: false` with a reason, never a false yes.
 
 ```ts
 mcpHttpApi(rig, { codec: mcpJsonOverBytes(), ack: "settled" });
