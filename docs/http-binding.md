@@ -358,8 +358,8 @@ client has to be told which one a node speaks.
 ## 9. Known gaps
 
 Observed against `b3nd-core` 0.26.1, `b3nd-move` 0.21.0 and `b3nd-save` 0.14.0
-on 2026-12-18. Each is checked by the conformance runner, which reports it as a
-gap, not a failure.
+on 2026-12-18. The conformance runner checks the ones it can see from outside
+(1, 2, 3, 4, 6, 9, 11 and 12) and reports each as a gap, not a failure.
 
 1. **A released node does not say which codec or version it speaks.** `status()`
    in `b3nd-move` 0.21.0 carries neither. From the next release `httpApi` adds
@@ -375,7 +375,8 @@ gap, not a failure.
    nested byte payload arrives as an index-keyed object (`{"0":123,"1":34,…}`).
    Use `format=uris` and read each URI.
 4. **`fn=count` is advertised but answers nothing** through the bytes mapper:
-   the result is a miss in process and `null` on the wire.
+   the result is a miss in process and `null` on the wire. Fixed for the next
+   `b3nd-save` release.
 5. **A miss is `undefined` in process and `null` on the wire.** Both mean
    absent; a caller comparing strictly sees a difference between the two
    surfaces.
@@ -386,7 +387,8 @@ gap, not a failure.
    its connections have, so a write a store then refuses still reads as
    accepted. From the next release an operator can choose `ack: "settled"`
    (section 4) on the HTTP transport. The default is unchanged, a caller cannot
-   tell from the node which one it got, and a batch is not applied as a whole.
+   tell from the node which one it got, and nothing says whether a batch is
+   applied as a whole.
 8. **The reference client blurs the two error channels on `receive`.** On a
    non-2xx answer `HttpClient` returns `accepted: false` for every output
    instead of throwing, so a wire failure reads as a refusal.
@@ -404,6 +406,7 @@ gap, not a failure.
     bytes.** That platform caps the length of a `LIKE` pattern, and the SQLite
     store lists with one, so `ls`, `find` and `count` answer `500` ("LIKE or
     GLOB pattern too complex") for ordinary prefixes on the Cloudflare image.
+    Observed under `wrangler dev`.
 
 ## 10. Checking a node
 
