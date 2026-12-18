@@ -17,6 +17,10 @@ and this project adheres to
   custom codec without a name advertises the binding only, and an
   operator-supplied `statusMeta.wire` wins. Additive: existing callers that
   ignore unknown status fields are unaffected.
+- **A caller's locator mistake is a `400`.** The HTTP dispatcher renders any
+  thrown error carrying `code: "INVALID_URI"` as `400` instead of `500`.
+  b3nd-save raises such errors for locators its grammar rejects from its next
+  release. Other transports are unchanged.
 - **The framing codecs are exported.** `./codecs/url-list`,
   `./codecs/bytes-list` and `./codecs/outputs-frame` are now entry points, so a
   node or client built outside this package can frame the wire without

@@ -334,7 +334,9 @@ gap, not a failure.
 5. **A miss is `undefined` in process and `null` on the wire.** Both mean
    absent; a caller comparing strictly sees a difference between the two
    surfaces.
-6. **Grammar errors surface as `500`**, although the caller caused them.
+6. **Grammar errors surface as `500`** in the released packages, although the
+   caller caused them. From the next releases a node marks such an error with
+   `code: "INVALID_URI"` and the HTTP dispatcher answers `400`.
 7. **What `accepted: true` promises is undefined.** The binding does not say
    whether it means stored or only accepted for storing, nor whether a batch is
    applied as a whole.

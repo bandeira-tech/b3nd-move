@@ -294,3 +294,41 @@ Deno.test("dispatchHttp: custom action function is invoked with rig + args + sig
   assertEquals(seenArgs, ["hello"]);
   assertEquals(seenSignal !== null && "aborted" in seenSignal, true);
 });
+
+// ── errors a node marks as the caller's mistake ──
+
+Deno.test("dispatchHttp: an error coded INVALID_URI renders as 400", async () => {
+  const rig = buildRig();
+  const bad = Object.assign(new Error("wildcards need ?fn="), {
+    code: "INVALID_URI",
+  });
+  const routes = [route({
+    on: httpRequest("POST", "/api/v1/read"),
+    decode: () => [] as const,
+    action: () => Promise.reject(bad),
+    encode: () => new Response("unreachable"),
+  })];
+  const res = await dispatchHttp(
+    rig,
+    routes,
+    new Request("http://node.test/api/v1/read", { method: "POST" }),
+  );
+  assertEquals(res.status, 400);
+  assertEquals(await res.text(), "wildcards need ?fn=");
+});
+
+Deno.test("dispatchHttp: an uncoded error still renders as 500", async () => {
+  const rig = buildRig();
+  const routes = [route({
+    on: httpRequest("POST", "/api/v1/read"),
+    decode: () => [] as const,
+    action: () => Promise.reject(new Error("disk on fire")),
+    encode: () => new Response("unreachable"),
+  })];
+  const res = await dispatchHttp(
+    rig,
+    routes,
+    new Request("http://node.test/api/v1/read", { method: "POST" }),
+  );
+  assertEquals(res.status, 500);
+});

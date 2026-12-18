@@ -227,5 +227,11 @@ function renderError(e: unknown): Response {
     return new Response(e.message, { status: e.status });
   }
   const msg = e instanceof Error ? e.message : String(e);
+  // A locator the executing node rejected is the caller's mistake. Nodes
+  // mark it with `code: "INVALID_URI"` (b3nd-core's `ErrorCode.INVALID_URI`);
+  // reading the code keeps this layer free of any store import.
+  if ((e as { code?: unknown } | null)?.code === "INVALID_URI") {
+    return new Response(msg, { status: 400 });
+  }
   return new Response(msg, { status: 500 });
 }
