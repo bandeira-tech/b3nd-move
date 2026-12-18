@@ -40,19 +40,17 @@ cannot send a delete. Pass `--json` for machine output.
 The gap checks exist so the document and the code cannot drift apart quietly.
 When a gap reads `closed`, the fix has landed and section 9 is out of date.
 
-Result against `node.rig.ts` on 2026-12-18 (`b3nd-core` 0.26.1, `b3nd-move`
-0.21.0, `b3nd-save` 0.14.0):
+Results on 2026-12-18, one line per node:
 
-```
-must 12/12 · profile 4/4 · gaps 6 open, 0 closed
-```
+| Node                                                                        | Result                                                       |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `node.rig.ts`: released packages, memory store                              | must 12/12 · profile 4/4 · gaps 6 open, 2 closed             |
+| the `b3nd-free` Cloudflare image on current releases, Durable Object SQLite | must 12/12 · profile 4/4 · gaps 8 open, 0 closed             |
+| a node written from the document alone (one file over SQLite, no `observe`) | must 11/11 (1 skipped) · profile 4/4 · gaps 2 open, 6 closed |
 
-Result the same day against a second node written from the document alone (a
-single-file function over a SQLite table, no b3nd imports, no `observe`):
-
-```
-must 11/11 (1 skipped) · profile 4/4 · gaps 2 open, 4 closed
-```
+The released packages are `b3nd-core` 0.26.1, `b3nd-move` 0.21.0 and `b3nd-save`
+0.14.0. With this branch and `b3nd-save`'s `fix/count-through-bytes-mapper` the
+first node closes three more gaps (the wire name, the count, the grammar error).
 
 ## Move a prefix between two nodes
 

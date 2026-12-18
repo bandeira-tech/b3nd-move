@@ -304,10 +304,12 @@ read  mutable://open/notes?fn=ls&format=uris
 ```
 
 - A prefix with nothing under it answers `[]`, not `null`.
-- On `ls`, a trailing slash on the prefix makes no difference.
-- On `find`, end the prefix with `/`. The `b3nd-save` stores match `find` by
-  string prefix, so `find` on `notes/alice` also returns `notes/alice2/…`
-  (section 9, gap 9).
+- End the prefix with `/`, on `ls` as on `find`. On `ls` the memory store
+  accepts either form, and the SQLite store answers `[]` without the slash
+  (section 9, gap 11).
+- On `find` the slash matters for another reason: the `b3nd-save` stores match
+  `find` by string prefix, so `find` on `notes/alice` also returns
+  `notes/alice2/…` (section 9, gap 9).
 - `ls` returns stored URIs exactly one segment below the prefix. It does not
   return the names of deeper segments: with `notes/1` and `notes/drafts/2`
   stored, `ls` on `notes` answers `notes/1` only. Use `find` to reach the rest.
@@ -377,6 +379,13 @@ gap, not a failure.
 10. **A node's limits have no standard place.** A payload cap, a batch cap or an
     expiry can only go in the free-form `details`, so a caller learns of them by
     reading a key no document names, or by being refused.
+11. **Two stores disagree about `ls`.** Without a trailing slash on the prefix,
+    the memory store lists the direct children and the SQLite store answers
+    `[]`.
+12. **Listings fail on Durable Object SQLite once the prefix reaches about 50
+    bytes.** That platform caps the length of a `LIKE` pattern, and the SQLite
+    store lists with one, so `ls`, `find` and `count` answer `500` ("LIKE or
+    GLOB pattern too complex") for ordinary prefixes on the Cloudflare image.
 
 ## 10. Checking a node
 

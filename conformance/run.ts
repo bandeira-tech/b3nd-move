@@ -345,7 +345,7 @@ await profile(
   "?fn=ls&format=uris lists direct children only",
   hasLs,
   async () => {
-    const [[, uris]] = await pin.read([`${root}/notes?fn=ls&format=uris`]);
+    const [[, uris]] = await pin.read([`${root}/notes/?fn=ls&format=uris`]);
     expect(Array.isArray(uris), `got ${brief(uris)}`);
     expect((uris as string[]).includes(A), `${A} missing`);
     expect(
@@ -469,6 +469,42 @@ await gap("9. find stops at the path boundary of its prefix", async () => {
       ? "find on .../alice also returned .../alice2/1"
       : "find on .../alice returned only what is under .../alice/",
   ];
+});
+
+await gap(
+  "11. ls answers the same with and without a trailing slash",
+  async () => {
+    if (!hasLs) return [true, "node does not advertise ls"];
+    const [[, bare]] = await pin.read([`${root}/notes?fn=ls&format=uris`]);
+    const [[, slashed]] = await pin.read([`${root}/notes/?fn=ls&format=uris`]);
+    const same = JSON.stringify(bare) === JSON.stringify(slashed);
+    return [
+      !same,
+      same
+        ? `both forms list ${Array.isArray(bare) ? bare.length : brief(bare)}`
+        : `without the slash: ${brief(bare)}; with it: ${
+          Array.isArray(slashed) ? `${slashed.length} URIs` : brief(slashed)
+        }`,
+    ];
+  },
+);
+
+await gap("12. a listing works when its prefix is long", async () => {
+  if (!hasFind) return [true, "node does not advertise find"];
+  const long = `${root}/${"a-long-segment-name-".repeat(4)}end`;
+  await pin.receive([[`${long}/1`, toBytes(1)]]);
+  try {
+    const [[, uris]] = await pin.read([`${long}/?fn=find&format=uris`]);
+    const ok = Array.isArray(uris) && (uris as string[]).includes(`${long}/1`);
+    return [
+      !ok,
+      ok
+        ? `listed under a ${long.length}-byte prefix`
+        : `answered ${brief(uris)}`,
+    ];
+  } catch (e) {
+    return [true, `${long.length}-byte prefix: ${brief((e as Error).message)}`];
+  }
 });
 
 // ── report ──────────────────────────────────────────────────────────
