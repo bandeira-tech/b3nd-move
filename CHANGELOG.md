@@ -17,6 +17,10 @@ and this project adheres to
   custom codec without a name advertises the binding only, and an
   operator-supplied `statusMeta.wire` wins. Additive: existing callers that
   ignore unknown status fields are unaffected.
+- **The framing codecs are exported.** `./codecs/url-list`,
+  `./codecs/bytes-list` and `./codecs/outputs-frame` are now entry points, so a
+  node or client built outside this package can frame the wire without
+  transcribing them.
 - **The HTTP binding written down** (`docs/http-binding.md`) with a
   dependency-free client, a black-box conformance runner and a move command
   under `conformance/` (not published).
