@@ -18,6 +18,7 @@ import type {
 import { encodeBytesList } from "../codecs/bytes-list.ts";
 import { httpOutputsFrame } from "../codecs/http/mod.ts";
 import { encodeUrlList } from "../codecs/url-list.ts";
+import { receiveSettled } from "../actions/standard.ts";
 import { httpApi, type HttpApiOptions } from "./service.ts";
 
 /** A store that refuses any uri containing "full" and throws on "boom". */
@@ -124,7 +125,9 @@ Deno.test("ack settled: a node that is not a rig answers for itself", async () =
   assertEquals(results.map((r) => r.accepted), [true, false]);
 });
 
-Deno.test("ack settled: an output no connection takes is refused", async () => {
+// The rig refuses this one itself, before dispatch; the option changes
+// nothing here. Kept so the two acknowledgements are seen to agree on it.
+Deno.test("ack settled: an output no connection takes is refused, as it is by default", async () => {
   const rig = new Rig({
     routes: { receive: [connection(new PickyStore(), ["mem://only/**"])] },
   });
@@ -135,4 +138,87 @@ Deno.test("ack settled: an output no connection takes is refused", async () => {
   );
   assertEquals(results[0].accepted, true);
   assertEquals(results[1].accepted, false);
+});
+
+// ── attribution and the bounded wait, through the action itself ──
+
+const never = new AbortController().signal;
+
+Deno.test("ack settled: the same uri twice in one batch, only the refused one is refused", async () => {
+  const store = new PickyStore();
+  // Refuse by content, so the two outputs under one uri differ in fate.
+  store.receive = (outs) =>
+    Promise.resolve(
+      outs.map(([, payload]) =>
+        new TextDecoder().decode(payload as Uint8Array) === "bad"
+          ? { accepted: false, error: "bad bytes" }
+          : { accepted: true }
+      ),
+    );
+  const outputs: Output[] = [
+    ["mem://same", enc.encode("good")],
+    ["mem://same", enc.encode("bad")],
+  ];
+  const results = await receiveSettled()(rigOver(store), [outputs], never);
+  assertEquals(results.map((r) => r.accepted), [true, false]);
+});
+
+/** A stand-in for a rig's operation handle, to drive the edges by hand. */
+function fakeNode(
+  script: (emit: (event: string, payload: unknown) => void) => Promise<unknown>,
+): ProtocolInterfaceNode {
+  return {
+    receive(outs: Output[]) {
+      const handlers = new Map<string, ((p: unknown) => unknown)[]>();
+      const emit = (event: string, payload: unknown) =>
+        (handlers.get(event) ?? []).forEach((h) => h(payload));
+      const pipeline = Promise.resolve(outs.map(() => ({ accepted: true })));
+      const settled = pipeline.then(() => script(emit));
+      return Object.assign(pipeline, {
+        on(event: string, handler: (p: unknown) => unknown) {
+          handlers.set(event, [...(handlers.get(event) ?? []), handler]);
+        },
+        settled,
+      });
+    },
+  } as unknown as ProtocolInterfaceNode;
+}
+
+Deno.test("ack settled: a rig that never settles is answered not confirmed, not accepted", async () => {
+  const stuck = fakeNode(() => new Promise(() => {}));
+  const results = await receiveSettled({ timeoutMs: 20 })(
+    stuck,
+    [[["mem://a", enc.encode("1")]]],
+    never,
+  );
+  assertEquals(results[0].accepted, false);
+  assertEquals(results[0].error?.startsWith("not confirmed"), true);
+});
+
+Deno.test("ack settled: an aborted request stops the wait", async () => {
+  const abort = new AbortController();
+  const stuck = fakeNode(() => new Promise(() => {}));
+  const pending = receiveSettled({ timeoutMs: 60_000 })(
+    stuck,
+    [[["mem://a", enc.encode("1")]]],
+    abort.signal,
+  );
+  abort.abort();
+  assertEquals((await pending)[0].accepted, false);
+});
+
+Deno.test("ack settled: a refusal it cannot attribute refuses the whole batch", async () => {
+  // The refused emission carries a uri and a payload no input has, as a
+  // before-hook that rewrote both would produce.
+  const rewriting = fakeNode((emit) => {
+    emit("route:error", { emission: ["mem://rewritten", 7], error: "no room" });
+    return Promise.resolve();
+  });
+  const results = await receiveSettled()(
+    rewriting,
+    [[["mem://a", enc.encode("1")], ["mem://b", enc.encode("2")]]],
+    never,
+  );
+  assertEquals(results.map((r) => r.accepted), [false, false]);
+  assertEquals(results[0].error?.includes("no room"), true);
 });

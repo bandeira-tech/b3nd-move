@@ -68,8 +68,10 @@ to the node written from the document (a SQLite table), 4 of 4 outputs intact.
 By default it copies. With `--delete-source` it then removes from the source
 what arrived intact, which makes it a move. That needs a source that takes the
 frame form of the receive body (binding document, section 4): a node built from
-this branch does, the released one does not. Checked on 2026-12-18: 4 of 4 moved
-and then removed from a node built from this branch.
+this branch with `deletes: true` does, the released one does not. It removes
+nothing if the two nodes turn out to be one store, and nothing that changed on
+the source after it was copied. Checked on 2026-12-18: 4 of 4 moved and then
+removed from a node built from this branch.
 
 ## What the second node taught the runner
 

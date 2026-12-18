@@ -10,12 +10,13 @@ and this project adheres to
 
 ### Added
 
-- **A delete over HTTP.** `HttpClient.receive` accepts a `null` payload, which
-  the stores read as a delete. A batch that deletes is sent as an outputs-frame
-  (`Content-Type: application/vnd.b3nd.outputs-frame`) whose URIs must equal the
-  `?u=` list; `httpOutputsFrame().decode` accepts that form. Bytes-only batches
-  are unchanged on the wire, so an older node keeps working for them and answers
-  `400` to a delete.
+- **A delete over HTTP, when the operator turns it on.** `HttpClient.receive`
+  accepts a `null` payload, which the stores read as a delete, and sends such a
+  batch as an outputs-frame (`Content-Type: application/vnd.b3nd.outputs-frame`)
+  whose URIs must equal the `?u=` list. A node takes that form only with
+  `httpOutputsFrame({ deletes: true })`, and then only bytes or `null` in it.
+  Off by default: an existing node keeps answering `400` to it, and bytes-only
+  batches are unchanged on the wire.
 - **`mcpJsonOverBytes()`, an MCP codec for a bytes node and a caller that speaks
   JSON.** With the default codec an assistant reads stored bytes as
   `{"0":123,…}` and its JSON writes never become bytes. This codec encodes a
@@ -31,7 +32,9 @@ and this project adheres to
   dispatches, and a remote caller has no operation handle to wait on; this does
   the waiting for it. The default (`"pipeline"`) is unchanged.
   `receiveSettledAction` is exported from `./actions/standard` for other
-  transports and custom routes.
+  transports and custom routes. The wait is bounded
+  (`receiveSettled({ timeoutMs })`, default 30 s) and ends with the request;
+  past it, an output is answered `accepted: false`, never `true`.
 - **A node says what it speaks.** `httpApi` now merges a `wire` object into
   `GET /api/v1/status`:
   `{ binding: "b3nd-http/draft-0", codec: "outputs-frame" }`. `HttpBatchCodec`

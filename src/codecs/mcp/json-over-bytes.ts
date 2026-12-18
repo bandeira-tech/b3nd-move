@@ -51,9 +51,9 @@ function isBytesTag(v: unknown): v is { $bytes: string } {
     Object.keys(v).length === 1;
 }
 
-/** What the caller sent → what the node stores. */
+/** What the caller sent → what the node stores. Only an explicit null deletes. */
 function toStored(payload: unknown): unknown {
-  if (payload === null || payload === undefined) return null;
+  if (payload === null) return null;
   if (payload instanceof Uint8Array) return payload;
   if (isBytesTag(payload)) return bytesFromBase64(payload.$bytes);
   return encoder.encode(JSON.stringify(payload));
@@ -103,9 +103,22 @@ export function mcpJsonOverBytes(
     },
 
     decodeReceiveArgs(args) {
-      return base.decodeReceiveArgs(args).map((
-        [uri, payload],
-      ): Output => [uri, toStored(payload)]);
+      return base.decodeReceiveArgs(args).map((message, i): Output => {
+        // A message with no payload must not read as "payload: null": the
+        // stores take null as a delete. Nothing upstream enforces the tool
+        // schema, so the shape is checked here.
+        const tuple = message as unknown;
+        if (
+          !Array.isArray(tuple) || tuple.length !== 2 ||
+          typeof tuple[0] !== "string" || tuple[0] === "" ||
+          tuple[1] === undefined
+        ) {
+          throw new TypeError(
+            `mcpJsonOverBytes.decodeReceiveArgs: message ${i} must be [uri, payload]`,
+          );
+        }
+        return [tuple[0], toStored(tuple[1])];
+      });
     },
 
     /**

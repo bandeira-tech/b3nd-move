@@ -5,7 +5,7 @@
  * codec is what reaches it and what comes back.
  */
 
-import { assert, assertEquals } from "@std/assert";
+import { assert, assertEquals, assertThrows } from "@std/assert";
 import type { Output } from "@bandeira-tech/b3nd-core/types";
 import type { McpEncodeCtx, McpTextContent } from "../../mcp/codec.ts";
 import { mcpJsonOverBytes } from "./json-over-bytes.ts";
@@ -86,4 +86,11 @@ Deno.test("json-over-bytes: a resource read is readable too", async () => {
     ctx,
   );
   assertEquals(JSON.parse(item.resource.text ?? "null"), { text: "hi" });
+});
+
+Deno.test("json-over-bytes: a message without a payload is refused, never a delete", () => {
+  const codec = mcpJsonOverBytes();
+  for (const messages of [[["mutable://open/n/1"]], [[]], [["", 1]], ["x"]]) {
+    assertThrows(() => codec.decodeReceiveArgs({ messages }), TypeError);
+  }
 });

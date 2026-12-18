@@ -171,9 +171,13 @@ Content-Type: application/vnd.b3nd.outputs-frame
 
 The frame's URIs MUST equal the `u` list, in order, so whatever decides on `u`
 decides on what the body says. A slot under `flag = 1` is a payload to store. A
-zero-length slot under `flag = 0` is `null`, which the `b3nd-save` stores read
-as a delete. A node that does not take this form answers `400`. This form is new
-in draft 0 and not in a release yet (section 9, gap 2).
+slot under `flag = 0` MUST be `null` (the JSON text `null`, or zero length),
+which the `b3nd-save` stores read as a delete; any other JSON is malformed.
+
+Taking this form is the operator's choice, because it lets a remote caller
+remove outputs, which the bytes-only body never could
+(`httpOutputsFrame({ deletes: true })`). A node that does not take it answers
+`400`. The form is new in draft 0 and not in a release yet (section 9, gap 2).
 
 Worked example, writing `{"text":"hi"}` to the URI above:
 
@@ -202,8 +206,9 @@ slot          = <flag: 1 byte>
 - The `uri` in each slot echoes the locator the caller sent, so results pair
   with requests by position or by lookup.
 - `flag = 1`: the payload is raw bytes, delivered untouched.
-- `flag = 0`: the payload is a UTF-8 JSON text. A zero-length payload under
-  `flag = 0` means JSON `null`.
+- `flag = 0`: the payload is a UTF-8 JSON text. "Nothing" is the JSON text
+  `null` from current nodes and a zero-length payload from older ones; a reader
+  MUST accept both as `null`.
 - Any other flag value is malformed.
 
 A stored value that was written as bytes comes back under `flag = 1`. A value
@@ -369,7 +374,8 @@ on 2026-12-18. The conformance runner checks the ones it can see from outside
    `receive([[uri, null]])` deletes by convention. The bytes-list receive body
    carries bytes only, so `null` had no representation and a caller could not
    remove what it wrote. The frame form of the body (section 4) carries it, from
-   the next release; a released node answers it with `400`.
+   the next release and when the operator turns it on; a released node answers
+   it with `400`.
 3. **Full-format listings corrupt byte payloads.** `?fn=ls` and `?fn=find`
    without `format=uris` return outputs nested inside one JSON slot, and each
    nested byte payload arrives as an index-keyed object (`{"0":123,"1":34,…}`).

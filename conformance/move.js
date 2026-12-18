@@ -15,11 +15,40 @@ const same = (a, b) =>
   a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
+ * Are `from` and `to` the same store? Writes a mark to `to` and looks for
+ * it on `from`. Returns a reason to refuse a delete, or null when the two
+ * are distinct. If the check itself cannot be made, that is a reason too.
+ */
+async function sameStore(from, to, root) {
+  const mark = `${root}/.move-check-${crypto.randomUUID()}`;
+  try {
+    const [answer] = await to.receive([[
+      mark,
+      new TextEncoder().encode("move check"),
+    ]]);
+    if (!answer?.accepted) {
+      return "could not check that the two nodes are distinct";
+    }
+    const [[, seen]] = await from.read([mark]);
+    // Best effort: take the mark back off the destination.
+    await to.receive([[mark, null]]).catch(() => {});
+    return seen === null
+      ? null
+      : "the source and the destination are the same store";
+  } catch (e) {
+    return `could not check that the two nodes are distinct: ${
+      e?.message ?? e
+    }`;
+  }
+}
+
+/**
  * @param from   node to copy out of: { read }
  * @param to     node to copy into:   { receive, read }
  * @param prefix URI prefix, e.g. "mutable://open/notes/alice"
  * @param opts   { batch?: number, deleteSource?: boolean, onProgress?: (row) => void }
- * @returns { prefix, total, moved, failed, removed, rows: [{ uri, bytes, ok, error?, removed? }] }
+ * @returns { prefix, total, moved, failed, removed, deleteRefused, remaining,
+ *            rows: [{ uri, bytes, ok, error?, removed?, kept? }] }
  */
 export async function copyPrefix(from, to, prefix, opts = {}) {
   const batch = opts.batch ?? 32;
@@ -35,6 +64,8 @@ export async function copyPrefix(from, to, prefix, opts = {}) {
   }
   const uris = listed.filter((u) => typeof u === "string").sort();
   const rows = [];
+  // uri → the bytes that arrived intact, kept for the delete phase
+  const copied = new Map();
 
   for (let i = 0; i < uris.length; i += batch) {
     const slice = uris.slice(i, i + batch);
@@ -72,6 +103,7 @@ export async function copyPrefix(from, to, prefix, opts = {}) {
         row.error = "destination accepted it but did not return the same bytes";
       } else {
         row.ok = true;
+        copied.set(uri, payload);
       }
       rows.push(row);
       opts.onProgress?.(row);
@@ -80,26 +112,63 @@ export async function copyPrefix(from, to, prefix, opts = {}) {
 
   const moved = rows.filter((r) => r.ok).length;
 
-  // 5. Only on request, and only for what arrived intact: remove it from
-  //    the source. Needs a source that takes the frame body (a delete is a
-  //    null payload); one that does not refuses, and the copy stays.
+  // 5. Only on request: remove from the source what arrived intact. This
+  //    is the step that can lose data, so it refuses unless three things
+  //    hold.
+  //
+  //    a. The two nodes are not one store. A copy onto itself verifies
+  //       byte for byte, and deleting "the source" would then delete the
+  //       only copy. A mark written to the destination must NOT be
+  //       readable from the source.
+  //    b. The source still holds exactly the bytes that were copied. An
+  //       output that changed after it was read was never copied, and is
+  //       left alone.
+  //    c. The delete is confirmed by reading the URI back as a miss.
   let removed = 0;
-  if (opts.deleteSource && typeof from.receive === "function") {
-    const arrived = rows.filter((r) => r.ok);
-    for (let i = 0; i < arrived.length; i += batch) {
-      const slice = arrived.slice(i, i + batch);
-      try {
-        const results = await from.receive(slice.map((r) => [r.uri, null]));
-        const gone = new Map(await from.read(slice.map((r) => r.uri)));
-        slice.forEach((row, j) => {
-          row.removed = results[j]?.accepted === true &&
-            gone.get(row.uri) === null;
-          if (row.removed) removed++;
-        });
-      } catch (e) {
-        for (const row of slice) row.removeError = String(e?.message ?? e);
+  let deleteRefused = null;
+  if (opts.deleteSource) {
+    deleteRefused = await sameStore(from, to, root);
+    if (!deleteRefused) {
+      const arrived = rows.filter((r) => r.ok);
+      for (let i = 0; i < arrived.length; i += batch) {
+        const slice = arrived.slice(i, i + batch);
+        try {
+          const now = new Map(await from.read(slice.map((r) => r.uri)));
+          const unchanged = slice.filter((r) =>
+            same(now.get(r.uri), copied.get(r.uri))
+          );
+          for (const row of slice) {
+            if (!unchanged.includes(row)) {
+              row.kept = "changed on the source after it was copied";
+            }
+          }
+          if (unchanged.length === 0) continue;
+          const results = await from.receive(
+            unchanged.map((r) => [r.uri, null]),
+          );
+          const gone = new Map(await from.read(unchanged.map((r) => r.uri)));
+          unchanged.forEach((row, j) => {
+            row.removed = results[j]?.accepted === true &&
+              gone.get(row.uri) === null;
+            if (row.removed) removed++;
+            else row.kept = results[j]?.error ?? "the source did not remove it";
+          });
+        } catch (e) {
+          for (const row of slice) row.kept ??= String(e?.message ?? e);
+        }
       }
     }
+  }
+
+  // 6. What the source lists now. A node may cap a listing, so "everything
+  //    listed was moved" is not "everything was moved": after a delete,
+  //    anything still listed was not part of this move.
+  let remaining = null;
+  try {
+    const [[, left]] = await from.read([`${root}/?fn=find&format=uris`]);
+    if (Array.isArray(left)) remaining = left.length;
+  } catch {
+    // the source would not list again; leave it unknown
   }
 
   return {
@@ -108,6 +177,8 @@ export async function copyPrefix(from, to, prefix, opts = {}) {
     moved,
     failed: rows.length - moved,
     removed,
+    deleteRefused,
+    remaining,
     rows,
   };
 }

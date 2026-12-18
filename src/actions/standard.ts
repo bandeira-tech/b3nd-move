@@ -81,6 +81,19 @@ interface SettlingOperation extends PromiseLike<ReceiveResult[]> {
   readonly settled: PromiseLike<unknown>;
 }
 
+/** How long `receiveSettled` waits for a rig to finish dispatching. */
+export const DEFAULT_SETTLE_TIMEOUT_MS = 30_000;
+
+export interface ReceiveSettledOptions {
+  /**
+   * Upper bound on the wait for the rig to settle. When it passes, every
+   * output the pipeline had accepted is answered `accepted: false`: the
+   * caller is told the truth, which is that storage was not confirmed.
+   * Default `DEFAULT_SETTLE_TIMEOUT_MS`.
+   */
+  timeoutMs?: number;
+}
+
 /**
  * `pin.receive(outputs)`, answering only once the outputs have been
  * handed to every connection and each has answered.
@@ -98,43 +111,109 @@ interface SettlingOperation extends PromiseLike<ReceiveResult[]> {
  *
  * A node that is not a rig (no operation handle) already answers for
  * itself, and its answer passes through unchanged.
+ *
+ * If the rig does not settle within `timeoutMs`, or the request is aborted
+ * first, every output the pipeline had accepted is answered
+ * `accepted: false`. A refusal that cannot be pinned to one output refuses
+ * the whole batch: this action never turns a refusal into an acceptance.
  */
+export function receiveSettled(
+  opts: ReceiveSettledOptions = {},
+): Action<readonly [outputs: Output[]], Promise<ReceiveResult[]>> {
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_SETTLE_TIMEOUT_MS;
+
+  return async (pin, [outputs], signal) => {
+    const op = pin.receive(outputs) as
+      & PromiseLike<ReceiveResult[]>
+      & Partial<SettlingOperation>;
+    if (typeof op.on !== "function" || op.settled === undefined) {
+      return await op;
+    }
+
+    // emission → the rig's own tuple for the input it came from. The rig
+    // rebuilds each input (a before-hook may rewrite its uri), so this is
+    // never the caller's tuple; `indexOf` below maps it back.
+    const owner = new Map<Output, Output>();
+    const refusals: { input: Output; refusal: ReceiveResult }[] = [];
+    op.on("handle:emit", ({ input, emissions }) => {
+      for (const emission of emissions) owner.set(emission, input);
+    });
+    op.on("route:error", ({ emission, error, errorDetail }) => {
+      refusals.push({
+        input: owner.get(emission) ?? emission,
+        refusal: {
+          accepted: false,
+          error: error ?? "not stored",
+          ...(errorDetail ? { errorDetail } : {}),
+        },
+      });
+    });
+
+    const results = await op;
+
+    // The rig's `settled` has no failure path: if dispatch itself throws,
+    // it never resolves. Bound the wait, and stop when the request does.
+    const settled = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => resolve(false), timeoutMs);
+      const done = (ok: boolean) => {
+        clearTimeout(timer);
+        resolve(ok);
+      };
+      signal?.addEventListener("abort", () => done(false), { once: true });
+      if (signal?.aborted) done(false);
+      Promise.resolve(op.settled).then(() => done(true), () => done(false));
+    });
+    if (!settled) {
+      const unconfirmed: ReceiveResult = {
+        accepted: false,
+        error: "not confirmed: the node did not finish storing in time",
+      };
+      return results.map((r) => (r.accepted ? unconfirmed : r));
+    }
+    if (refusals.length === 0) return results;
+
+    // Which of the caller's outputs does a refusal belong to? By payload
+    // when the payload is an object held by exactly one output (bytes
+    // decoded off the wire always are), else by uri when exactly one
+    // output has it.
+    const indexOf = (input: Output): number => {
+      const [uri, payload] = input;
+      if (typeof payload === "object" && payload !== null) {
+        const byPayload = outputs.flatMap((
+          o,
+          i,
+        ) => (o[1] === payload ? [i] : []));
+        if (byPayload.length === 1) return byPayload[0];
+      }
+      const byUri = outputs.flatMap((o, i) => (o[0] === uri ? [i] : []));
+      return byUri.length === 1 ? byUri[0] : -1;
+    };
+    const folded = [...results];
+    let unattributed: ReceiveResult | undefined;
+    for (const { input, refusal } of refusals) {
+      const i = indexOf(input);
+      if (i < 0) unattributed ??= refusal;
+      else if (folded[i].accepted) folded[i] = refusal;
+    }
+    // A refusal that cannot be pinned to one output must not vanish. Better
+    // to refuse the whole batch than to answer "accepted" for something a
+    // store turned away.
+    if (unattributed) {
+      const whole: ReceiveResult = {
+        ...unattributed,
+        error: `a write in this batch was refused: ${unattributed.error}`,
+      };
+      return folded.map((r) => (r.accepted ? whole : r));
+    }
+    return folded;
+  };
+}
+
+/** `receiveSettled()` with the default timeout. */
 export const receiveSettledAction: Action<
   readonly [outputs: Output[]],
   Promise<ReceiveResult[]>
-> = async (pin, [outputs]) => {
-  const op = pin.receive(outputs) as
-    & PromiseLike<ReceiveResult[]>
-    & Partial<SettlingOperation>;
-  if (typeof op.on !== "function" || op.settled === undefined) return await op;
-
-  // emission → the input output it was derived from
-  const owner = new Map<Output, Output>();
-  // input output (and its uri, as a fallback) → its first refusal
-  const refused = new Map<Output | string, ReceiveResult>();
-  op.on("handle:emit", ({ input, emissions }) => {
-    for (const emission of emissions) owner.set(emission, input);
-  });
-  op.on("route:error", ({ emission, error, errorDetail }) => {
-    const input = owner.get(emission) ?? emission;
-    const refusal: ReceiveResult = {
-      accepted: false,
-      error: error ?? "not stored",
-      ...(errorDetail ? { errorDetail } : {}),
-    };
-    if (!refused.has(input)) refused.set(input, refusal);
-    if (!refused.has(input[0])) refused.set(input[0], refusal);
-  });
-
-  const results = await op;
-  await op.settled;
-  if (refused.size === 0) return results;
-  return results.map((result, i) =>
-    result.accepted
-      ? refused.get(outputs[i]) ?? refused.get(outputs[i][0]) ?? result
-      : result
-  );
-};
+> = receiveSettled();
 
 /**
  * `pin.read(urls)` — passthrough. The shared action owns no wire

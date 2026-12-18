@@ -18,6 +18,15 @@ if (!fromUrl || !toUrl || !prefix) {
   Deno.exit(2);
 }
 
+const sameAddress = (a: string, b: string) =>
+  new URL(a).href.replace(/\/+$/, "") === new URL(b).href.replace(/\/+$/, "");
+if (deleteSource && sameAddress(fromUrl, toUrl)) {
+  console.error(
+    "refusing --delete-source: the source and the destination are the same address",
+  );
+  Deno.exit(2);
+}
+
 const report = await copyPrefix(httpPin(fromUrl), httpPin(toUrl), prefix, {
   deleteSource,
   onProgress: (
@@ -32,10 +41,15 @@ console.log(
   `\n${report.moved}/${report.total} outputs under ${report.prefix} are now on ${toUrl}` +
     (report.failed ? `; ${report.failed} failed` : "") +
     (deleteSource
-      ? `\n${report.removed}/${report.moved} were then removed from ${fromUrl}` +
-        (report.removed < report.moved
-          ? "; the rest stay there (the source did not take the delete)"
-          : "")
-      : `\nThe source still holds its copy. Pass --delete-source to remove it.`),
+      ? report.deleteRefused
+        ? `\nNothing was removed from ${fromUrl}: ${report.deleteRefused}`
+        : `\n${report.removed}/${report.moved} were then removed from ${fromUrl}` +
+          (report.removed < report.moved
+            ? "; the rest stay there (changed since the copy, or the source refused)"
+            : "")
+      : `\nThe source still holds its copy. Pass --delete-source to remove it.`) +
+    (deleteSource && report.remaining
+      ? `\n${report.remaining} outputs are still listed under the prefix on the source.`
+      : ""),
 );
 Deno.exit(report.failed > 0 || report.total === 0 ? 1 : 0);

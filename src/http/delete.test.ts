@@ -52,7 +52,8 @@ class Store implements ProtocolInterfaceNode {
   }
 }
 
-const codec = httpOutputsFrame();
+// The operator opts in: a remote delete is a capability, not a default.
+const codec = httpOutputsFrame({ deletes: true });
 const enc = new TextEncoder();
 
 /** An HttpClient whose fetch is the handler itself; records content types. */
@@ -146,4 +147,56 @@ Deno.test("delete: the client still refuses a payload that is neither bytes nor 
   const results = await run(() => client.receive([["mem://x", { a: 1 }]]));
   assertEquals(results[0].accepted, false);
   assertEquals(sent, []); // nothing left the client
+});
+
+const frameRequest = (outputs: Output[], type = OUTPUTS_FRAME_TYPE) =>
+  new Request(
+    `http://node.test/api/v1/receive?u=${
+      encodeUrlList(outputs.map(([uri]) => uri))
+    }`,
+    {
+      method: "POST",
+      headers: { "Content-Type": type },
+      body: encodeOutputsFrame(outputs) as unknown as BodyInit,
+    },
+  );
+
+Deno.test("delete: off by default, a node answers the frame form with 400", async () => {
+  const store = new Store();
+  store.held.set("mem://a", enc.encode("1"));
+  const api = httpApi(store, { codec: httpOutputsFrame() });
+  const res = await api(frameRequest([["mem://a", null]]));
+  assertEquals(res.status, 400);
+  await res.body?.cancel();
+  assertEquals(store.held.has("mem://a"), true); // still there
+});
+
+Deno.test("delete: the frame form carries bytes or null, never parsed JSON", async () => {
+  const store = new Store();
+  const res = await httpApi(store, { codec })(
+    frameRequest([["mem://a", { sneaky: true }]]),
+  );
+  assertEquals(res.status, 400);
+  await res.body?.cancel();
+  assertEquals(store.held.size, 0);
+});
+
+Deno.test("delete: a look-alike media type is not the frame form", async () => {
+  const store = new Store();
+  store.held.set("mem://a", enc.encode("1"));
+  const res = await httpApi(store, { codec })(
+    frameRequest([["mem://a", null]], `${OUTPUTS_FRAME_TYPE}-v2`),
+  );
+  await res.body?.cancel();
+  assertEquals(store.held.has("mem://a"), true);
+});
+
+Deno.test("delete: a parameter on the media type is fine", async () => {
+  const store = new Store();
+  store.held.set("mem://a", enc.encode("1"));
+  const res = await httpApi(store, { codec })(
+    frameRequest([["mem://a", null]], `${OUTPUTS_FRAME_TYPE}; v=0`),
+  );
+  assertEquals(await res.json(), [{ accepted: true }]);
+  assertEquals(store.held.has("mem://a"), false);
 });

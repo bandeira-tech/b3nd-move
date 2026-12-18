@@ -108,9 +108,7 @@ export function encodeOutputsFrame(outputs) {
     u: te.encode(uri),
     p: payload instanceof Uint8Array
       ? payload
-      : payload === null
-      ? new Uint8Array(0)
-      : te.encode(JSON.stringify(payload)),
+      : te.encode(JSON.stringify(payload ?? null)),
   }));
   const total = parts.reduce((n, { u, p }) => n + 7 + u.length + p.length, 0);
   const buf = new Uint8Array(total);

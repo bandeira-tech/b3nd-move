@@ -46,6 +46,13 @@ import { materializeStreams } from "../materialize.ts";
 export interface HttpOutputsFrameOptions {
   /** Fan-out scheduler for per-slot stream materialization. Defaults to `Promise.all`. */
   scheduler?: Scheduler;
+  /**
+   * Accept the frame form of the receive body, in which a slot may be
+   * `null`: a delete, by the stores' convention. Off by default, because
+   * turning it on lets a remote caller remove outputs, which the bytes-only
+   * body never could. An operator opts in.
+   */
+  deletes?: boolean;
 }
 
 export function httpOutputsFrame(
@@ -73,8 +80,14 @@ export function httpOutputsFrame(
       }
       const uris = decodeUrlList(u);
       const body = new Uint8Array(await req.arrayBuffer());
-      const type = req.headers.get("content-type") ?? "";
-      if (type.toLowerCase().startsWith(OUTPUTS_FRAME_TYPE)) {
+      const type = (req.headers.get("content-type") ?? "").split(";")[0]
+        .trim().toLowerCase();
+      if (type === OUTPUTS_FRAME_TYPE) {
+        if (!opts.deletes) {
+          throw new TypeError(
+            "httpOutputsFrame.decode: This node does not take the frame form of the receive body",
+          );
+        }
         // The frame form: one slot per output, each with its own flag, so
         // a slot can carry `null` (a delete). `u` still names every URI,
         // in order, so whatever decides on `u` decides on the truth.
@@ -86,6 +99,14 @@ export function httpOutputsFrame(
           throw new TypeError(
             "httpOutputsFrame.decode: The frame's URIs do not match the ?u= list",
           );
+        }
+        // Bytes or nothing. This layer still hands no parsed JSON to a node.
+        for (const [, payload] of outputs) {
+          if (payload !== null && !(payload instanceof Uint8Array)) {
+            throw new TypeError(
+              "httpOutputsFrame.decode: A receive payload is bytes, or null to delete",
+            );
+          }
         }
         return outputs;
       }
