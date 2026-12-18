@@ -127,6 +127,8 @@ encode/decode pairs), `router/{route,errors}` + `http/{router,wire}` +
 - [`conformance/`](./conformance/) — a dependency-free client, a black-box
   runner (`deno run --allow-net conformance/run.ts <node-url>`), a move command
   and two small rigs.
+- [`docs/build-an-app.md`](./docs/build-an-app.md) — the recipe three
+  independent builds converged on, and what to hand a coding agent.
 - [`docs/mcp-notes.md`](./docs/mcp-notes.md) — how a node behaves for an
   assistant over MCP today.
 
