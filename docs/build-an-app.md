@@ -1,7 +1,7 @@
 # Building an app on a node
 
-**Status:** a recipe, 2026-12-18. It is what four independent builds converged
-on: the demo written for b3nd.org and three apps written by coding agents that
+**Status:** a recipe, 2026-12-18. It is what five independent builds converged
+on: the demo written for b3nd.org and four apps written by coding agents that
 were given only [`http-binding.md`](./http-binding.md), the protocol document
 and [`conformance/pin.js`](../conformance/pin.js).
 
@@ -53,8 +53,8 @@ const root = receive.includes("**")
   ? "mutable://open/my-app" // the node takes anything: choose your own
   : receive[0].replace(/\/\*\*$/, "/my-app"); // inside the first place it takes
 // 2. one short random id per space, kept in the page's address so it can be shared
-const mySpaceId = location.hash.slice(1) ||
-  (location.hash = crypto.randomUUID().slice(0, 12)).slice(0, 12);
+if (!location.hash) location.hash = crypto.randomUUID().slice(0, 12);
+const mySpaceId = location.hash.slice(1);
 const prefix = `${root}/${mySpaceId}`;
 // a pattern covers uris, so ask about a uri under the prefix, not the prefix
 if (!serves(receive, `${prefix}/x`) || !serves(read, `${prefix}/x`)) {
@@ -131,8 +131,8 @@ instruction the agent builds started from, in short:
 > which prefixes it accepts. Verify it works by adding two notes through the
 > app's own code and reading them back with a fresh client.
 
-Three runs each reached a working app in eight or nine tool calls. The third was
-also given this recipe, and built a shared checklist instead.
+Four runs each reached a working app in seven to nine tool calls. The last two
+were also given this recipe, and built a shared checklist and a guestbook.
 
 ## What an app built this way does not have yet
 
