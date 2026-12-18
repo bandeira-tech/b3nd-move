@@ -52,7 +52,9 @@ and this project adheres to
   transcribing them.
 - **The HTTP binding written down** (`docs/http-binding.md`) with a
   dependency-free client, a black-box conformance runner and a move command
-  under `conformance/` (not published).
+  under `conformance/` (not published). The client also reads a node's
+  `status().resources` patterns (`matches`, `serves`). `deno task test` now runs
+  the kit's own tests, and `deno task conformance <address>` runs the runner.
 
 ## [0.21.0] — 2026-07-31
 
