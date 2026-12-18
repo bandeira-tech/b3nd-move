@@ -369,8 +369,8 @@ client has to be told which one a node speaks.
 Observed on 2026-12-18 against two nodes on released packages: one run by `bnd`
 0.5.1 (`b3nd-core` 0.26.1, `b3nd-save` 0.14.0 and the `b3nd-move` 0.20 line that
 CLI pins), and the `b3nd-free` Cloudflare image on `b3nd-move` 0.21.0. The
-conformance runner checks the ones it can see from outside (1, 2, 3, 4, 6, 9, 11
-and 12) and reports each as a gap, not a failure.
+conformance runner checks the ones it can see from outside (1, 2, 3, 4, 6, 9,
+11, 12 and 13) and reports each as a gap, not a failure.
 
 1. **A released node does not say which codec or version it speaks.** `status()`
    in `b3nd-move` 0.21.0 carries neither. From the next release `httpApi` adds
@@ -381,7 +381,8 @@ and 12) and reports each as a gap, not a failure.
    carries bytes only, so `null` had no representation and a caller could not
    remove what it wrote. The frame form of the body (section 4) carries it, from
    the next release and when the operator turns it on; a released node answers
-   it with `400`.
+   it with `400`. A node does not announce whether it takes the frame form, so a
+   caller finds out by sending one.
 3. **Full-format listings corrupt byte payloads.** `?fn=ls` and `?fn=find`
    without `format=uris` return outputs nested inside one JSON slot, and each
    nested byte payload arrives as an index-keyed object (`{"0":123,"1":34,…}`).
