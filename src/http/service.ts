@@ -77,6 +77,12 @@ export interface HttpApiOptions extends Partial<StatusRouteOptions> {
   codec: HttpBatchCodec;
 }
 
+/**
+ * Name of the HTTP binding this service implements, as written down in
+ * `docs/http-binding.md`. Advertised as `status().wire.binding`.
+ */
+export const HTTP_BINDING = "b3nd-http/draft-0";
+
 // ── API factory ──
 
 /**
@@ -92,8 +98,13 @@ export function httpApi(
   pin: ProtocolInterfaceNode,
   options: HttpApiOptions,
 ): (req: Request) => Promise<Response> {
+  // A node says what it speaks. An operator-supplied `statusMeta.wire`
+  // wins, so a host fronting several codecs can describe itself.
+  const wire = options.codec.name
+    ? { binding: HTTP_BINDING, codec: options.codec.name }
+    : { binding: HTTP_BINDING };
   const routes = [
-    statusRoute(options),
+    statusRoute({ statusMeta: { wire, ...options.statusMeta } }),
     receiveRoute(options.codec),
     readRoute(options.codec),
     observeRoute,

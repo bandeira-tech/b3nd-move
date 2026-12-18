@@ -36,6 +36,12 @@ export interface HttpEncodeCtx {
 
 /** Symmetric codec for the HTTP batch routes (read response + receive body). */
 export interface HttpBatchCodec {
+  /**
+   * Short wire name of this codec (e.g. `"outputs-frame"`). When present,
+   * `httpApi` advertises it as `status().wire.codec` so a caller can learn
+   * from the node which body shapes it speaks. Custom codecs SHOULD set it.
+   */
+  readonly name?: string;
   /** Server side: shape `Output[]` (from `rig.read`) into the read response. */
   encode(outputs: Output[], ctx: HttpEncodeCtx): Response | Promise<Response>;
   /** Server side: parse the receive request body into `Output[]` (for `rig.receive`). */

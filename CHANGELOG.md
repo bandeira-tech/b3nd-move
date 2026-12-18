@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **A node says what it speaks.** `httpApi` now merges a `wire` object into
+  `GET /api/v1/status`:
+  `{ binding: "b3nd-http/draft-0", codec: "outputs-frame" }`. `HttpBatchCodec`
+  gains an optional `name`; `httpOutputsFrame()` and `httpNdjson()` set it. A
+  custom codec without a name advertises the binding only, and an
+  operator-supplied `statusMeta.wire` wins. Additive: existing callers that
+  ignore unknown status fields are unaffected.
+- **The HTTP binding written down** (`docs/http-binding.md`) with a
+  dependency-free client, a black-box conformance runner and a move command
+  under `conformance/` (not published).
+
 ## [0.21.0] — 2026-07-31
 
 ### Added

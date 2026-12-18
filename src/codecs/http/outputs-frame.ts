@@ -46,6 +46,7 @@ export function httpOutputsFrame(
 ): HttpBatchCodec {
   const scheduler = opts.scheduler ?? defaultScheduler;
   return {
+    name: "outputs-frame",
     async encode(outputs, ctx): Promise<Response> {
       const concrete = await materializeStreams(outputs, scheduler, ctx.signal);
       // Cast around lib.dom's `BodyInit` not accepting

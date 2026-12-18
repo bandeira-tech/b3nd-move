@@ -101,6 +101,7 @@ The response body is a JSON object:
 | `fns`       | string[]                                                      | optional, read functions the node offers (see 8.2); `read` is the plain read |
 | `resources` | `{ read?: string[], observe?: string[], receive?: string[] }` | optional, URI prefixes served per operation                                  |
 | `details`   | object                                                        | optional, free-form                                                          |
+| `wire`      | `{ binding: string, codec?: string }`                         | optional, the binding and body codec this endpoint speaks (new in draft 0)   |
 
 The HTTP status is `200` when `status` is `"healthy"` and `503` otherwise. The
 body is the answer in both cases, so a client MUST parse it either way. An
@@ -317,10 +318,10 @@ Observed against `b3nd-core` 0.26.1, `b3nd-move` 0.21.0 and `b3nd-save` 0.14.0
 on 2026-12-18. Each is checked by the conformance runner, which reports it as a
 gap, not a failure.
 
-1. **A node does not say which codec or version it speaks.** `status()` carries
-   neither, so a stranger's client cannot learn it from the node. Proposed: a
-   `wire` object in `status()`, for example
-   `{"binding":"b3nd-http/draft-0","codec":"outputs-frame"}`.
+1. **A released node does not say which codec or version it speaks.** `status()`
+   in `b3nd-move` 0.21.0 carries neither. From the next release `httpApi` adds
+   `wire`, for example `{"binding":"b3nd-http/draft-0","codec":"outputs-frame"}`
+   (section 3). The other transports do not yet.
 2. **A delete cannot be sent.** In process, `receive([[uri, null]])` deletes by
    convention. The default codec's receive body carries bytes only, so `null`
    has no representation and a caller cannot remove what it wrote.

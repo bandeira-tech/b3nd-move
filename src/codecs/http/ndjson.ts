@@ -41,6 +41,7 @@ export interface HttpNdjsonOptions {
 export function httpNdjson(opts: HttpNdjsonOptions = {}): HttpBatchCodec {
   const scheduler = opts.scheduler ?? defaultScheduler;
   return {
+    name: "ndjson",
     async encode(outputs, ctx): Promise<Response> {
       const concrete = await materializeStreams(outputs, scheduler, ctx.signal);
       const enc = new TextEncoder();
