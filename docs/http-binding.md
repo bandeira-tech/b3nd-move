@@ -1,0 +1,300 @@
+# The b3nd HTTP binding — draft 0
+
+**Status:** draft 0, 2026-12-18. Descriptive, not yet frozen.
+
+This document says what goes on the wire when a b3nd node is reached over HTTP,
+precisely enough that someone who has never seen this repository can write a
+client or a node that interoperates with ours.
+
+It was written from the code in this repository (`src/http/`, `src/codecs/`) at
+`b3nd-move` 0.21.0 and then checked against a running node by a client written
+from this text alone ([`conformance/pin.js`](../conformance/pin.js), which
+imports nothing from b3nd). Where the code leaves a choice to the operator, the
+document says so. Section 9 lists what is known to be missing.
+
+The operations themselves (what `receive`, `read`, `observe` and `status` mean)
+are defined in `b3nd-core`, `docs/protocol.md`. This document only maps them
+onto HTTP.
+
+The words MUST, SHOULD and MAY are used as in RFC 2119.
+
+## 1. Shape
+
+A node exposes four routes under one base URL:
+
+| Operation | Request                                         | Success response                 |
+| --------- | ----------------------------------------------- | -------------------------------- |
+| `status`  | `GET  /api/v1/status`                           | `application/json`               |
+| `receive` | `POST /api/v1/receive?u=<url-list>` with a body | `application/json`               |
+| `read`    | `POST /api/v1/read?u=<url-list>`, no body       | `application/octet-stream`       |
+| `observe` | `POST /api/v1/observe?u=<url-list>`, no body    | `application/x-ndjson`, streamed |
+
+There is no per-application route. Everything an application does goes through
+these four.
+
+The strings a caller sends (URIs for `receive`, locators for `read` and
+`observe`) always travel in the `u` query parameter, never in the body. A proxy,
+a gateway or an access rule can therefore decide on a request without parsing
+its body.
+
+## 2. Two framings
+
+Both are length-prefixed and big-endian. Neither inspects what it carries.
+
+### 2.1 bytes-list
+
+```
+bytes-list(lenSize) = slot × N           read until the buffer ends
+slot                = <length: lenSize bytes, unsigned, big-endian><bytes>
+```
+
+`lenSize` is 2 (a slot holds at most 65,535 bytes) or 4 (at most 4,294,967,295
+bytes). A zero-length slot is valid. A buffer that ends inside a length prefix
+or inside a slot is malformed.
+
+### 2.2 url-list
+
+A url-list packs one or more strings into a single query-safe token.
+
+```
+url-list = base64url( bytes-list(2) of UTF-8(string) for each string )
+```
+
+`base64url` is RFC 4648 section 5 (`-` and `_` in place of `+` and `/`) with the
+trailing `=` padding removed. The list MUST NOT be empty and no string in it may
+be empty. Each string is at most 65,535 bytes of UTF-8. A node SHOULD refuse
+more than 1,024 strings in one list.
+
+Worked example, one URI:
+
+```
+string            mutable://open/notes/1
+bytes-list(2)     00 16 6d 75 74 61 62 6c 65 3a 2f 2f 6f 70 65 6e
+                  2f 6e 6f 74 65 73 2f 31
+url-list          ABZtdXRhYmxlOi8vb3Blbi9ub3Rlcy8x
+```
+
+## 3. `status`
+
+```
+GET /api/v1/status
+```
+
+The response body is a JSON object:
+
+| Field       | Type                                                          | Meaning                                                    |
+| ----------- | ------------------------------------------------------------- | ---------------------------------------------------------- |
+| `status`    | `"healthy"`, `"degraded"` or `"unhealthy"`                    | required                                                   |
+| `message`   | string                                                        | optional, human-readable                                   |
+| `schema`    | string[]                                                      | optional, what the node stores                             |
+| `fns`       | string[]                                                      | optional, read functions the node's locator grammar offers |
+| `resources` | `{ read?: string[], observe?: string[], receive?: string[] }` | optional, URI prefixes served per operation                |
+| `details`   | object                                                        | optional, free-form                                        |
+
+The HTTP status is `200` when `status` is `"healthy"` and `503` otherwise. The
+body is the answer in both cases, so a client MUST parse it either way. An
+operator MAY merge extra top-level fields into the object.
+
+`resources` is the discovery surface. A client that wants to know where it may
+write looks for a prefix under `receive`; one that wants live updates looks for
+a prefix present under both `receive` and `observe`.
+
+Example, from a node with one in-memory bytes store:
+
+```json
+{
+  "status": "healthy",
+  "schema": ["entity:bytes"],
+  "fns": ["read", "ls", "count", "find"],
+  "resources": { "read": ["**"], "observe": ["**"], "receive": ["**"] }
+}
+```
+
+## 4. `receive`
+
+```
+POST /api/v1/receive?u=<url-list of URIs>
+Content-Type: application/octet-stream
+
+<bytes-list(4) of payloads>
+```
+
+The i-th payload in the body belongs to the i-th URI in `u`. The two counts MUST
+match. Payloads are opaque bytes: the binding never parses them. An application
+that works in JSON encodes each value to bytes once, at its own edge, and
+decodes it again when it reads.
+
+On success the response is `200` with a JSON array holding exactly one result
+per output, in request order:
+
+```json
+[{ "accepted": true }, { "accepted": false, "error": "why not" }]
+```
+
+`accepted` is required. `error` is a string present when a node refuses an
+output. `errorDetail` MAY carry a structured form. A `200` therefore does not
+mean every output was accepted; the client MUST read each result.
+
+Worked example, writing `{"text":"hi"}` to the URI above:
+
+```
+POST /api/v1/receive?u=ABZtdXRhYmxlOi8vb3Blbi9ub3Rlcy8x
+body   00 00 00 0d 7b 22 74 65 78 74 22 3a 22 68 69 22 7d
+→ 200  [{"accepted":true}]
+```
+
+## 5. `read`
+
+```
+POST /api/v1/read?u=<url-list of locators>
+```
+
+No request body. On success the response is `200`, `application/octet-stream`,
+holding an **outputs-frame**: exactly one slot per locator, in request order.
+
+```
+outputs-frame = slot × N                 read until the buffer ends
+slot          = <flag: 1 byte>
+                <uri-length: 2 bytes, unsigned, big-endian><uri: UTF-8>
+                <payload-length: 4 bytes, unsigned, big-endian><payload>
+```
+
+- The `uri` in each slot echoes the locator the caller sent, so results pair
+  with requests by position or by lookup.
+- `flag = 1`: the payload is raw bytes, delivered untouched.
+- `flag = 0`: the payload is a UTF-8 JSON text. A zero-length payload under
+  `flag = 0` means JSON `null`.
+- Any other flag value is malformed.
+
+A stored value that was written as bytes comes back under `flag = 1`. A value
+the node computes (a listing, a count) comes back under `flag = 0`.
+
+**Miss.** What "nothing is stored here" looks like is the executing client's
+convention, carried in the payload. The bytes stores in `b3nd-save` answer a
+miss with an absent payload, which arrives as `null` (`flag = 0`, zero length).
+A stored empty value is different: `flag = 1`, zero length.
+
+Worked example, reading the URI written above and one that does not exist:
+
+```
+POST /api/v1/read?u=<url-list of mutable://open/notes/1, mutable://open/notes/none>
+→ 200
+01 00 16 6d 75 74 61 62 6c 65 3a 2f 2f 6f 70 65 6e 2f 6e 6f 74 65 73 2f 31
+   00 00 00 0d 7b 22 74 65 78 74 22 3a 22 68 69 22 7d
+00 00 19 6d 75 74 61 62 6c 65 3a 2f 2f 6f 70 65 6e 2f 6e 6f 74 65 73 2f 6e
+   6f 6e 65 00 00 00 00
+```
+
+## 6. `observe`
+
+```
+POST /api/v1/observe?u=<url-list of locators>
+```
+
+No request body. On success the response is `200` and stays open. Each line is
+one JSON array of strings, terminated by `\n`: the batch of URIs that changed
+and matched one of the caller's locators.
+
+```
+["mutable://open/notes/1"]
+["mutable://open/notes/2","mutable://open/notes/3"]
+```
+
+A frame says _which_ URIs changed, never their content. The observer reads the
+ones it cares about. A client MUST ignore any line that is not a JSON array of
+strings.
+
+The caller ends the subscription by closing the connection. A node SHOULD send
+`X-Accel-Buffering: no` so reverse proxies do not buffer the stream.
+
+Nothing is replayed: a caller sees changes from the moment it subscribed.
+
+## 7. Errors
+
+Two channels, and they do not overlap.
+
+**Refusals and domain results travel in the payload.** A node that refuses one
+output says so in that output's result (section 4). A miss is a payload (section
+5).
+
+**Wire failures use the HTTP status with a plain-text body**, no envelope:
+
+| Status | When                                                                                                |
+| ------ | --------------------------------------------------------------------------------------------------- |
+| `400`  | missing or malformed `u`, body that does not frame, payload count that does not match the URI count |
+| `404`  | no such route                                                                                       |
+| `405`  | the path exists but not with that method; an `Allow` header lists the methods                       |
+| `500`  | anything the node threw while serving the call                                                      |
+
+A locator the executing client rejects (for example a wildcard without a read
+function, see 8.2) currently surfaces as `500`. See section 9.
+
+## 8. What the binding leaves to others
+
+### 8.1 Cross-origin requests
+
+CORS is not part of the binding. An operator who wants browsers to reach the
+node wraps the handler (`withCors` in this package; `--cors '*'` on `bnd node`).
+The wrapper answers `OPTIONS` with `204`.
+
+### 8.2 Locators
+
+The binding carries locators without reading them. Their grammar belongs to
+whatever client executes the read. The stores in `b3nd-save` share one,
+advertised in `status().fns`:
+
+| Locator            | Answer                                       |
+| ------------------ | -------------------------------------------- |
+| `<uri>`            | the stored payload, or `null`                |
+| `<prefix>?fn=ls`   | direct children of the prefix                |
+| `<prefix>?fn=find` | everything under the prefix, any depth       |
+| `…&format=uris`    | a JSON array of URIs instead of full outputs |
+
+A locator containing `*` or `**` MUST name its function with `fn=`.
+
+### 8.3 Identity, signatures, permissions
+
+None are part of this binding. A node may require a header, a signed payload or
+a payment before it accepts an output; it expresses the refusal as an
+`accepted: false` result or an HTTP status. Protocols that define signing and
+access live above this layer (`b3nd-canon`).
+
+### 8.4 The body codec
+
+The body shapes in sections 4 and 5 are those of the default codec,
+`httpOutputsFrame`, which `bnd node` and every `b3nd-free` image use. The
+package also ships `httpNdjson`. The codec is the operator's choice, and a
+client has to be told which one a node speaks.
+
+## 9. Known gaps
+
+Observed against `b3nd-core` 0.26.1, `b3nd-move` 0.21.0 and `b3nd-save` 0.14.0
+on 2026-12-18. Each is checked by the conformance runner, which reports it as a
+gap, not a failure.
+
+1. **A node does not say which codec or version it speaks.** `status()` carries
+   neither, so a stranger's client cannot learn it from the node.
+2. **A delete cannot be sent.** In process, `receive([[uri, null]])` deletes by
+   convention. The default codec's receive body carries bytes only, so `null`
+   has no representation and a caller cannot remove what it wrote.
+3. **Full-format listings corrupt byte payloads.** `?fn=ls` and `?fn=find`
+   without `format=uris` return outputs nested inside one JSON slot, and each
+   nested byte payload arrives as an index-keyed object (`{"0":123,"1":34,…}`).
+   Use `format=uris` and read each URI.
+4. **`fn=count` is advertised but answers nothing** through the bytes mapper:
+   the result is a miss in process and `null` on the wire.
+5. **A miss is `undefined` in process and `null` on the wire.** Both mean
+   absent; a caller comparing strictly sees a difference between the two
+   surfaces.
+6. **Grammar errors surface as `500`**, although the caller caused them.
+7. **What `accepted: true` promises is undefined.** The binding does not say
+   whether it means stored or only accepted for storing, nor whether a batch is
+   applied as a whole.
+
+## 10. Checking a node
+
+```
+deno run --allow-net conformance/run.ts http://127.0.0.1:9942
+```
+
+See [`conformance/README.md`](../conformance/README.md).
