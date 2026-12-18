@@ -32,6 +32,9 @@ A node exposes four routes under one base URL:
 There is no per-application route. Everything an application does goes through
 these four.
 
+A node MAY decline an operation. It then leaves the operation out of
+`status().resources` and SHOULD answer its route with `501`.
+
 The strings a caller sends (URIs for `receive`, locators for `read` and
 `observe`) always travel in the `u` query parameter, never in the body. A proxy,
 a gateway or an access rule can therefore decide on a request without parsing
@@ -224,6 +227,7 @@ output says so in that output's result (section 4). A miss is a payload (section
 | `400`  | missing or malformed `u`, body that does not frame, payload count that does not match the URI count |
 | `404`  | no such route                                                                                       |
 | `405`  | the path exists but not with that method; an `Allow` header lists the methods                       |
+| `501`  | the node does not serve this operation                                                              |
 | `500`  | anything the node threw while serving the call                                                      |
 
 A locator the executing client rejects (for example a wildcard without a read
@@ -273,7 +277,9 @@ on 2026-12-18. Each is checked by the conformance runner, which reports it as a
 gap, not a failure.
 
 1. **A node does not say which codec or version it speaks.** `status()` carries
-   neither, so a stranger's client cannot learn it from the node.
+   neither, so a stranger's client cannot learn it from the node. Proposed: a
+   `wire` object in `status()`, for example
+   `{"binding":"b3nd-http/draft-0","codec":"outputs-frame"}`.
 2. **A delete cannot be sent.** In process, `receive([[uri, null]])` deletes by
    convention. The default codec's receive body carries bytes only, so `null`
    has no representation and a caller cannot remove what it wrote.

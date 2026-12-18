@@ -71,6 +71,18 @@ const brief = (v: unknown) => {
 async function must(name: string, fn: () => Promise<string>) {
   await record("must", name, fn);
 }
+async function mustIf(
+  name: string,
+  on: boolean,
+  why: string,
+  fn: () => Promise<string>,
+) {
+  if (!on) {
+    rows.push({ kind: "must", name, outcome: "skip", detail: why });
+    return;
+  }
+  await record("must", name, fn);
+}
 async function profile(name: string, on: boolean, fn: () => Promise<string>) {
   if (!on) {
     rows.push({
@@ -223,34 +235,45 @@ await must("a second receive to the same URI replaces the value", async () => {
 
 // ── observe ─────────────────────────────────────────────────────────
 
-await must("observe delivers matching URIs and only those", async () => {
-  const inside = `${root}/live/x`;
-  const outside = `${root}-other/live/x`;
-  const ac = new AbortController();
-  const seen: string[] = [];
-  const done = (async () => {
-    for await (const uris of pin.observe([`${root}/live/**`], ac.signal)) {
-      seen.push(...uris);
-      if (seen.includes(inside)) break;
-    }
-  })();
-  await new Promise((r) => setTimeout(r, 400));
-  await pin.receive([[outside, toBytes(1)]]);
-  await pin.receive([[inside, toBytes(1)]]);
-  const timeout = new Promise((r) => setTimeout(r, 5000));
-  await Promise.race([done, timeout]);
-  ac.abort();
-  await Promise.race([
-    done.catch(() => {}),
-    new Promise((r) => setTimeout(r, 1000)),
-  ]);
-  expect(seen.includes(inside), `no frame for ${inside} within 5s`);
-  expect(
-    !seen.includes(outside),
-    `received ${outside}, which was not subscribed`,
-  );
-  return "frame arrived; the unsubscribed URI did not";
-});
+// A node may decline an operation. It then leaves it out of
+// `status().resources`, and the check is skipped, not failed.
+const observes = !status.resources ||
+  (Array.isArray(status.resources.observe) &&
+    status.resources.observe.length > 0);
+
+await mustIf(
+  "observe delivers matching URIs and only those",
+  observes,
+  "node lists no observe resources in status()",
+  async () => {
+    const inside = `${root}/live/x`;
+    const outside = `${root}-other/live/x`;
+    const ac = new AbortController();
+    const seen: string[] = [];
+    const done = (async () => {
+      for await (const uris of pin.observe([`${root}/live/**`], ac.signal)) {
+        seen.push(...uris);
+        if (seen.includes(inside)) break;
+      }
+    })();
+    await new Promise((r) => setTimeout(r, 400));
+    await pin.receive([[outside, toBytes(1)]]);
+    await pin.receive([[inside, toBytes(1)]]);
+    const timeout = new Promise((r) => setTimeout(r, 5000));
+    await Promise.race([done, timeout]);
+    ac.abort();
+    await Promise.race([
+      done.catch(() => {}),
+      new Promise((r) => setTimeout(r, 1000)),
+    ]);
+    expect(seen.includes(inside), `no frame for ${inside} within 5s`);
+    expect(
+      !seen.includes(outside),
+      `received ${outside}, which was not subscribed`,
+    );
+    return "frame arrived; the unsubscribed URI did not";
+  },
+);
 
 // ── wire failures ───────────────────────────────────────────────────
 
@@ -417,7 +440,11 @@ const total = (kind: Kind) => rows.filter((r) => r.kind === kind).length;
 const summary = {
   node: base,
   prefix: root,
-  must: { pass: count("must", "pass"), total: total("must") },
+  must: {
+    pass: count("must", "pass"),
+    skipped: count("must", "skip"),
+    total: total("must"),
+  },
   profile: {
     pass: count("profile", "pass"),
     skipped: count("profile", "skip"),
@@ -438,7 +465,8 @@ if (asJson) {
     );
   }
   console.log(
-    `\nmust ${summary.must.pass}/${summary.must.total}` +
+    `\nmust ${summary.must.pass}/${summary.must.total - summary.must.skipped}` +
+      (summary.must.skipped ? ` (${summary.must.skipped} skipped)` : "") +
       ` · profile ${summary.profile.pass}/${
         summary.profile.total - summary.profile.skipped
       }` +

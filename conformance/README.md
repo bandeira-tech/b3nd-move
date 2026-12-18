@@ -46,6 +46,13 @@ Result against `node.rig.ts` on 2026-12-18 (`b3nd-core` 0.26.1, `b3nd-move`
 must 12/12 · profile 3/3 · gaps 5 open, 0 closed
 ```
 
+Result the same day against a second node written from the document alone (a
+single-file function over a key-value store, no b3nd imports, no `observe`):
+
+```
+must 11/11 (1 skipped) · profile 3/3 · gaps 2 open, 3 closed
+```
+
 ## Why a second client
 
 `pin.js` is deliberately not the `HttpClient` from this package. Two independent
