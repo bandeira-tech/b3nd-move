@@ -3,11 +3,12 @@
 A few small files that let anyone check a b3nd node from the outside, and that
 double as proof the wire is small enough to reimplement.
 
-| File                           | What it is                                                                                                                                                                                     |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`pin.js`](./pin.js)           | A client for the HTTP binding with no dependencies and no b3nd imports. About 200 lines. Runs in a browser, Deno and Node 20+. Written from [`docs/http-binding.md`](../docs/http-binding.md). |
-| [`run.ts`](./run.ts)           | The black-box runner. Talks to a node only through `pin.js` and raw `fetch`.                                                                                                                   |
-| [`node.rig.ts`](./node.rig.ts) | The smallest standard node: one in-memory bytes store behind the three verbs. Something to run the runner against.                                                                             |
+| File                                     | What it is                                                                                                                                                                                     |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`pin.js`](./pin.js)                     | A client for the HTTP binding with no dependencies and no b3nd imports. About 200 lines. Runs in a browser, Deno and Node 20+. Written from [`docs/http-binding.md`](../docs/http-binding.md). |
+| [`run.ts`](./run.ts)                     | The black-box runner. Talks to a node only through `pin.js` and raw `fetch`.                                                                                                                   |
+| [`node.rig.ts`](./node.rig.ts)           | The smallest standard node: one in-memory bytes store behind the three verbs. Something to run the runner against.                                                                             |
+| [`assistant.rig.ts`](./assistant.rig.ts) | A node as an assistant sees it: a client of a running node with JSON at its edge, for `bnd node --mcp`. See [`docs/mcp-notes.md`](../docs/mcp-notes.md).                                       |
 
 ## Check a node
 
