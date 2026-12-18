@@ -1,6 +1,6 @@
 # Conformance
 
-Three small files that let anyone check a b3nd node from the outside, and that
+A few small files that let anyone check a b3nd node from the outside, and that
 double as proof the wire is small enough to reimplement.
 
 | File                           | What it is                                                                                                                                                                                     |
@@ -52,6 +52,22 @@ single-file function over a key-value store, no b3nd imports, no `observe`):
 ```
 must 11/11 (1 skipped) · profile 3/3 · gaps 2 open, 3 closed
 ```
+
+## Move a prefix between two nodes
+
+```sh
+deno run --allow-net conformance/move.ts <from-url> <to-url> <prefix>
+```
+
+[`move.js`](./move.js) lists everything under a prefix on one node, reads it,
+hands it to another node, reads it back and compares byte for byte. Neither node
+knows about the other, and they do not have to be the same software. On
+2026-12-18 it moved a prefix from the reference node (`node.rig.ts`, in memory)
+to the node written from the document (a key-value store), 4 of 4 outputs
+intact.
+
+It copies. It cannot remove the outputs from the source, because the default
+codec cannot send a delete (binding document, section 9, gap 2).
 
 ## Why a second client
 
