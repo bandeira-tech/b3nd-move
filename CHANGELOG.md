@@ -10,6 +10,13 @@ and this project adheres to
 
 ### Added
 
+- **`mcpJsonOverBytes()`, an MCP codec for a bytes node and a caller that speaks
+  JSON.** With the default codec an assistant reads stored bytes as
+  `{"0":123,…}` and its JSON writes never become bytes. This codec encodes a
+  JSON payload to its JSON bytes on `b3nd_receive` and decodes stored JSON bytes
+  on `b3nd_read` (other bytes as `{ "$bytes": "<base64>" }`).
+- **`ack: "settled"` on the MCP transport too** (`buildMcpServer`, `mcpHttpApi`,
+  `mcpWsApi`), with `receiveActionFor(ack)` exported from `./actions/standard`.
 - **`ack: "settled"` on the HTTP transport.**
   `httpApi(rig, { codec, ack:
   "settled" })` answers `receive` only once every

@@ -26,7 +26,8 @@
 import type { ProtocolInterfaceNode } from "@bandeira-tech/b3nd-core/types";
 import {
   readAction,
-  receiveAction,
+  type ReceiveAck,
+  receiveActionFor,
   statusAction,
 } from "../actions/standard.ts";
 import type { McpBatchCodec } from "./codec.ts";
@@ -36,6 +37,12 @@ export interface McpServerOptions {
   codec: McpBatchCodec;
   name?: string;
   version?: string;
+  /**
+   * When `b3nd_receive` answers. `"pipeline"` (default) answers once the
+   * node's programs have decided; `"settled"` waits until every connection
+   * has answered, so `accepted: true` means stored. See `ReceiveAck`.
+   */
+  ack?: ReceiveAck;
 }
 
 const TOOLS = [
@@ -104,7 +111,11 @@ export function buildMcpServer(
       switch (name) {
         case "b3nd_receive": {
           const messages = codec.decodeReceiveArgs(args);
-          const results = await receiveAction(pin, [messages], ctx.signal);
+          const results = await receiveActionFor(opts.ack)(
+            pin,
+            [messages],
+            ctx.signal,
+          );
           return {
             content: await codec.encodeReceive(results, messages, {
               signal: ctx.signal,

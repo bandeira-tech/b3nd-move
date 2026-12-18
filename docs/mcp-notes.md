@@ -71,9 +71,31 @@ the binding document: an assistant wrote a note, read it back as JSON, listed
 the prefix, read a note another client had written, and got the node's own
 refusal for a URI the node does not accept.
 
-## What this suggests for the transport
+## What the transport now offers (unreleased)
 
-- An MCP codec that does the same at the transport's edge, so a bytes node is
-  usable by an assistant without a special rig.
-- A tool for `observe`, or a statement that MCP callers poll.
-- The acknowledgement question, which is not MCP's alone.
+Both gaps have an answer on this branch, for operators who build their own MCP
+server from this package. `bnd` does not use them yet: it pins the released
+`b3nd-move`.
+
+- **`mcpJsonOverBytes()`** (`./codecs/mcp`): the same translation as the rig
+  above, at the transport's edge. A JSON payload is stored as its JSON bytes,
+  stored JSON bytes are read back as JSON, other bytes as
+  `{ "$bytes": "<base64>" }`, and `null` still deletes. It gives up byte
+  identity; `mcpResourcePerSlot` keeps it.
+- **`ack: "settled"`** on `buildMcpServer` / `mcpHttpApi`: `b3nd_receive`
+  answers once every connection has answered, so `accepted: true` means stored.
+
+```ts
+mcpHttpApi(rig, { codec: mcpJsonOverBytes(), ack: "settled" });
+```
+
+`src/mcp/http/assistant.test.ts` runs an assistant against a bytes node three
+ways: the released behaviour (told accepted, nothing stored), `ack: "settled"`
+alone (told the truth), and both together (writes and reads as JSON).
+
+## Still open
+
+- No tool for `observe`: an assistant polls.
+- `bnd node --mcp` needs a way to choose the codec and the acknowledgement.
+- Which acknowledgement should be the default is a protocol question, not MCP's
+  alone.

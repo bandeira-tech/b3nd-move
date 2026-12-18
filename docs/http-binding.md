@@ -99,7 +99,7 @@ The response body is a JSON object:
 | `message`   | string                                                        | optional, human-readable                                                     |
 | `schema`    | string[]                                                      | optional, names of what the node stores; opaque to callers                   |
 | `fns`       | string[]                                                      | optional, read functions the node offers (see 8.2); `read` is the plain read |
-| `resources` | `{ read?: string[], observe?: string[], receive?: string[] }` | optional, URI prefixes served per operation                                  |
+| `resources` | `{ read?: string[], observe?: string[], receive?: string[] }` | optional, URI patterns served per operation                                  |
 | `details`   | object                                                        | optional, free-form                                                          |
 | `wire`      | `{ binding: string, codec?: string }`                         | optional, the binding and body codec this endpoint speaks (new in draft 0)   |
 
@@ -110,6 +110,11 @@ operator MAY merge extra top-level fields into the object.
 `resources` is the discovery surface. A client that wants to know where it may
 write looks for a prefix under `receive`; one that wants live updates looks for
 a prefix present under both `receive` and `observe`.
+
+The entries are patterns, matched segment by segment as on `observe` (section
+6): `**` alone means any URI, and `mutable://open/notes/**` means anything under
+that path. A caller tests a URI against them as patterns; comparing them as
+literal prefixes fails.
 
 Example, from a node with one in-memory bytes store:
 
@@ -235,6 +240,12 @@ A frame boundary carries no meaning: one `receive` of two outputs may arrive as
 one frame or as two. The stream has no heartbeat, so a quiet subscription and a
 dead connection look the same to the caller.
 
+Each subscription holds one connection open for as long as it lasts. Browsers
+allow about six HTTP/1.1 connections to one host, shared by every tab, so a page
+that keeps one subscription per tab stalls when the sixth tab opens: the next
+`read` never leaves the browser. Serve the node over HTTP/2, share one
+subscription between tabs, or poll.
+
 Nothing is replayed: a caller sees changes from the moment it subscribed.
 
 ## 7. Errors
@@ -305,6 +316,10 @@ read  mutable://open/notes?fn=ls&format=uris
 On `read`, a locator containing a wildcard (`*`, `?` or `**`) MUST name its
 function with `fn=`. This does not apply to `observe` (section 6).
 
+To keep a list, write one URI per item and name it so that sorting gives the
+order wanted, for example a timestamp and a random suffix. One URI holding the
+whole list loses writes when two callers add at once.
+
 The usual way to load everything under a prefix is two steps: list with
 `format=uris`, then read the URIs. Section 9, gap 3, is why.
 
@@ -359,6 +374,9 @@ gap, not a failure.
    returns `notes/alice2/1` as well as `notes/alice/1`. A caller that copies or
    exports "everything under a prefix" without a trailing slash takes its
    neighbour's outputs with it.
+10. **A node's limits have no standard place.** A payload cap, a batch cap or an
+    expiry can only go in the free-form `details`, so a caller learns of them by
+    reading a key no document names, or by being refused.
 
 ## 10. Checking a node
 

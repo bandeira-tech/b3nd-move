@@ -49,6 +49,21 @@ export const receiveAction: Action<
 > = (pin, [outputs]) => pin.receive(outputs);
 
 /**
+ * When the answer to `receive` is given.
+ *
+ * - `"pipeline"` (default): as soon as the node's programs have accepted
+ *   or refused each output. A rig dispatches to its connections after
+ *   that, so `accepted: true` does not yet mean stored.
+ * - `"settled"`: once every connection has answered. `accepted: true`
+ *   then means every connection the output went to accepted it.
+ */
+export type ReceiveAck = "pipeline" | "settled";
+
+/** The receive action for an `ack` choice. */
+export const receiveActionFor = (ack: ReceiveAck = "pipeline") =>
+  ack === "settled" ? receiveSettledAction : receiveAction;
+
+/**
  * The part of a rig's operation handle `receiveSettledAction` relies on.
  * Duck-typed so this package keeps no dependency on the rig's class.
  */
