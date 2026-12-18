@@ -15,10 +15,12 @@ address the person can change.
    patterns, and stop with a clear message if it is not covered. If you have no
    prefix yet, take one inside the first pattern the node accepts, as the sample
    below does. Whether `resources.observe` lists anything decides step 5.
-2. **Give each person their own prefix.** Generate a random id once, keep it in
-   the browser, and put everything under `<something the node accepts>/<id>/`.
-   On a node that takes anyone's writes this is what keeps two people apart. It
-   is not access control: anyone who knows the prefix can read and write it.
+2. **Give each space its own prefix.** Generate a short random id once and put
+   everything under `<something the node accepts>/<id>/`. Keep the id in the
+   browser for a space one person uses; put it in the page's address for one
+   that people share. On a node that takes anyone's writes this is what keeps
+   two spaces apart. It is not access control: anyone who knows the prefix can
+   read and write it.
 3. **Store one output per item.** Encode each item to bytes once (JSON is fine)
    and write it at `<prefix>/<name>`. Name items so that sorting gives the order
    you want, for example a zero-padded timestamp and a random suffix. Do not
@@ -50,7 +52,11 @@ const { receive = [], read = [], observe = [] } = status.resources ?? {};
 const root = receive.includes("**")
   ? "mutable://open/my-app" // the node takes anything: choose your own
   : receive[0].replace(/\/\*\*$/, "/my-app"); // inside the first place it takes
-const prefix = `${root}/${mySpaceId}/notes`; // 2. one random id per person
+// 2. one short random id per space, kept in the page's address so it can be shared
+const mySpaceId = location.hash.slice(1) ||
+  (location.hash = crypto.randomUUID().slice(0, 12)).slice(0, 12);
+const prefix = `${root}/${mySpaceId}`;
+// a pattern covers uris, so ask about a uri under the prefix, not the prefix
 if (!serves(receive, `${prefix}/x`) || !serves(read, `${prefix}/x`)) {
   throw new Error(`This node does not serve ${prefix}`);
 }
@@ -70,6 +76,7 @@ const [[, uris]] = await node.read([`${prefix}/?fn=ls&format=uris`]);
 const notes = [];
 for (let i = 0; i < uris.length; i += 32) {
   for (const [uri, payload] of await node.read(uris.sort().slice(i, i + 32))) {
+    if (payload === null) continue; // gone since it was listed
     try {
       notes.push({ uri, value: fromBytes(payload) });
     } catch {
@@ -104,6 +111,10 @@ file.
   keeps an output. There is no standard place for these yet; look in
   `status().details`, and expect a refusal or a `400` when one is exceeded. On a
   node that expires outputs, "survives closing the browser" lasts that long.
+- **Order across devices** comes from each device's clock when names start with
+  a timestamp. Two devices with different clocks interleave oddly; nothing here
+  gives a shared order. How often to poll a node without `observe` is yours to
+  choose; a few seconds is typical.
 - **Short prefixes.** On the Cloudflare image a listing fails once its prefix
   reaches about 50 bytes (binding document, section 9, gap 12), so keep the part
   before your items short.

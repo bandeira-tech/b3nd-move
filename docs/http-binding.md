@@ -411,7 +411,10 @@ conformance runner checks the ones it can see from outside (1, 2, 3, 4, 6, 9,
    neighbour's outputs with it.
 10. **A node's limits have no standard place.** A payload cap, a batch cap or an
     expiry can only go in the free-form `details`, so a caller learns of them by
-    reading a key no document names, or by being refused.
+    reading a key no document names, or by being refused. The demo node on
+    b3nd.org puts them in `details.limits` as `payloadBytes`, `batch`,
+    `locatorsPerRead` and `expiresAfterSeconds`; that is one node's choice, not
+    a rule.
 11. **Two stores disagree about `ls`.** Without a trailing slash on the prefix,
     the memory store lists the direct children and the SQLite store answers
     `[]`.
