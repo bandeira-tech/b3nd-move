@@ -141,17 +141,23 @@ export const fromBytes = (payload) =>
  * Does `pattern` cover `uri`? Patterns are matched segment by segment:
  * `*` stands for exactly one whole segment, and a final `**` for one or
  * more. `**` alone covers everything. A wildcard inside a segment (`no*`)
- * matches nothing. This is what the reference nodes do on `observe`, and
- * how the entries of `status().resources` are read.
+ * matches nothing, and a wildcard never stands for an empty segment, so a
+ * uri ending in `/` is not covered. This is what the reference nodes do on
+ * `observe`, and how the entries of `status().resources` are read.
+ *
+ * It takes a uri. To ask about a listing prefix, ask about a uri under it.
  */
 export function matches(pattern, uri) {
   if (pattern === "**") return true;
   const want = pattern.split("/");
   const have = uri.split("?")[0].split("/");
   for (let i = 0; i < want.length; i++) {
-    if (want[i] === "**") return i === want.length - 1 && have.length > i;
+    if (want[i] === "**") {
+      return i === want.length - 1 && have.length > i &&
+        have.slice(i).every((segment) => segment !== "");
+    }
     if (i >= have.length) return false;
-    if (want[i] !== "*" && want[i] !== have[i]) return false;
+    if (want[i] === "*" ? have[i] === "" : want[i] !== have[i]) return false;
   }
   return want.length === have.length;
 }

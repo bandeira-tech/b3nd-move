@@ -16,6 +16,13 @@ Deno.test("pin: pattern matching, segment by segment", () => {
     ["mutable://open/app/no*", "mutable://open/app/notes", false], // no partial segments
     ["mutable://open/app/x", "mutable://open/app/x", true],
     ["mutable://open/app/**", "mutable://open/app/x?fn=ls", true], // the query is not matched
+    // A wildcard never stands for an empty segment.
+    ["mutable://open/app/*", "mutable://open/app/", false],
+    ["mutable://open/app/**", "mutable://open/app/", false],
+    ["mutable://open/app/**", "mutable://open/app//x", false],
+    ["mutable://open/app/**", "mutable://open/app/?fn=ls", false],
+    ["mutable://open/*/x", "mutable://open//x", false],
+    ["mutable://open/app/a/**/b", "mutable://open/app/a/x/b", false], // ** only at the end
   ];
   for (const [pattern, uri, expected] of cases) {
     assertEquals(matches(pattern, uri), expected, `${pattern} vs ${uri}`);
