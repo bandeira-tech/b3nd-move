@@ -46,15 +46,18 @@ Results on 2026-12-18, one line per node:
 
 | Node                                                                        | Result                                                       |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `node.rig.ts` run by `bnd` 0.5.1: released packages, memory store           | must 12/12 · profile 4/4 · gaps 6 open, 2 closed             |
-| the `b3nd-free` Cloudflare image on current releases, Durable Object SQLite | must 12/12 · profile 4/4 · gaps 8 open, 0 closed             |
-| a node written from the document alone (one file over SQLite, no `observe`) | must 11/11 (1 skipped) · profile 4/4 · gaps 1 open, 7 closed |
+| `node.rig.ts` run by `bnd` 0.5.1: released packages, memory store           | must 12/12 · profile 4/4 · gaps 6 open, 3 closed             |
+| the `b3nd-free` Cloudflare image on current releases, Durable Object SQLite | must 12/12 · profile 4/4 · gaps 9 open, 0 closed             |
+| a node written from the document alone (one file over SQLite, no `observe`) | must 11/11 (1 skipped) · profile 4/4 · gaps 1 open, 8 closed |
 
 The released packages are `b3nd-core` 0.26.1 and `b3nd-save` 0.14.0, with
 `b3nd-move` 0.21.0 on the Cloudflare image and the 0.20 line under `bnd` 0.5.1.
 With this branch and `b3nd-save`'s `fix/count-through-bytes-mapper` the first
 node closes four more gaps (the wire name, the delete, the count, the grammar
-error) and reads `gaps 2 open, 6 closed`.
+error) and reads `gaps 2 open, 7 closed`. With the same `b3nd-save` branch
+applied by hand to the Cloudflare image's installed package, that image closes
+two (the long prefix and the case of a prefix) and reads
+`gaps 7 open, 2 closed`.
 
 ## Move a prefix between two nodes
 
