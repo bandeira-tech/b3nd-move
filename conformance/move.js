@@ -26,7 +26,9 @@ export async function copyPrefix(from, to, prefix, opts = {}) {
 
   // 1. What is there. Always ask for URIs only and read each one: a
   //    full-format listing corrupts byte payloads on the default codec.
-  const [[, listed]] = await from.read([`${root}?fn=find&format=uris`]);
+  // The trailing slash matters: on the b3nd-save stores `find` matches
+  // by string prefix, so ".../alice" would also return ".../alice2/...".
+  const [[, listed]] = await from.read([`${root}/?fn=find&format=uris`]);
   if (!Array.isArray(listed)) {
     throw new Error(`source did not answer a listing for ${root}`);
   }

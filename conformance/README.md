@@ -43,14 +43,14 @@ Result against `node.rig.ts` on 2026-12-18 (`b3nd-core` 0.26.1, `b3nd-move`
 0.21.0, `b3nd-save` 0.14.0):
 
 ```
-must 12/12 · profile 3/3 · gaps 5 open, 0 closed
+must 12/12 · profile 3/3 · gaps 6 open, 0 closed
 ```
 
 Result the same day against a second node written from the document alone (a
 single-file function over a key-value store, no b3nd imports, no `observe`):
 
 ```
-must 11/11 (1 skipped) · profile 3/3 · gaps 2 open, 3 closed
+must 11/11 (1 skipped) · profile 3/3 · gaps 2 open, 4 closed
 ```
 
 ## Move a prefix between two nodes

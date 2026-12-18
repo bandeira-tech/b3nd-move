@@ -286,7 +286,10 @@ read  mutable://open/notes?fn=ls&format=uris
 ```
 
 - A prefix with nothing under it answers `[]`, not `null`.
-- A trailing slash on the prefix makes no difference.
+- On `ls`, a trailing slash on the prefix makes no difference.
+- On `find`, end the prefix with `/`. The `b3nd-save` stores match `find` by
+  string prefix, so `find` on `notes/alice` also returns `notes/alice2/…`
+  (section 9, gap 9).
 - `ls` returns stored URIs exactly one segment below the prefix. It does not
   return the names of deeper segments: with `notes/1` and `notes/drafts/2`
   stored, `ls` on `notes` answers `notes/1` only. Use `find` to reach the rest.
@@ -343,6 +346,10 @@ gap, not a failure.
 8. **The reference client blurs the two error channels on `receive`.** On a
    non-2xx answer `HttpClient` returns `accepted: false` for every output
    instead of throwing, so a wire failure reads as a refusal.
+9. **`find` treats its prefix as a string, not a path.** `find` on `notes/alice`
+   returns `notes/alice2/1` as well as `notes/alice/1`. A caller that copies or
+   exports "everything under a prefix" without a trailing slash takes its
+   neighbour's outputs with it.
 
 ## 10. Checking a node
 

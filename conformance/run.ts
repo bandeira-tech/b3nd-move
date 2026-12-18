@@ -432,6 +432,21 @@ await gap("6. a grammar error is a 4xx, not a 500", async () => {
   return [res.status >= 500, `HTTP ${res.status}: ${brief(text)}`];
 });
 
+await gap("9. find stops at the path boundary of its prefix", async () => {
+  if (!hasFind) return [true, "node does not advertise find"];
+  const mine = `${root}/alice/1`;
+  const neighbour = `${root}/alice2/1`;
+  await pin.receive([[mine, toBytes(1)], [neighbour, toBytes(2)]]);
+  const [[, uris]] = await pin.read([`${root}/alice?fn=find&format=uris`]);
+  const leaked = Array.isArray(uris) && (uris as string[]).includes(neighbour);
+  return [
+    leaked,
+    leaked
+      ? "find on .../alice also returned .../alice2/1"
+      : "find on .../alice returned only what is under .../alice/",
+  ];
+});
+
 // ── report ──────────────────────────────────────────────────────────
 
 const count = (kind: Kind, outcome: Outcome) =>
