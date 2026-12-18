@@ -1,7 +1,8 @@
 // pin.js — a b3nd client written from the protocol document alone.
 //
-// No dependencies, no build step. Runs unchanged in a browser, in Deno
-// and in Node 20+. It exists for two reasons:
+// No dependencies, no build step. An ES module that runs unchanged in a
+// browser (served over http, not opened from file://), in Deno and in
+// Node 20+. It exists for two reasons:
 //
 //   1. to show the whole client side of the HTTP binding fits on a page;
 //   2. to be the independent second reading of the wire that the
@@ -141,8 +142,10 @@ export function httpPin(baseUrl, options = {}) {
         body,
       });
       if (!res.ok) {
-        const error = `HTTP ${res.status} ${await res.text()}`.trim();
-        return outputs.map(() => ({ accepted: false, error }));
+        // A wire failure is not a refusal: the call was never decided.
+        throw new Error(
+          `receive failed: HTTP ${res.status} ${await res.text()}`,
+        );
       }
       return await res.json();
     },

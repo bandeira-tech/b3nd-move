@@ -18,6 +18,12 @@ onto HTTP.
 
 The words MUST, SHOULD and MAY are used as in RFC 2119.
 
+**About the examples.** URIs in this document look like
+`mutable://open/notes/1`. To the binding that is only a string. `mutable` and
+`open` come from conventions defined above this layer (an overwritable value,
+writable by anyone); a node is free to accept or refuse any URI it likes, and
+says which in `status().resources`.
+
 ## 1. Shape
 
 A node exposes four routes under one base URL:
@@ -66,7 +72,9 @@ url-list = base64url( bytes-list(2) of UTF-8(string) for each string )
 `base64url` is RFC 4648 section 5 (`-` and `_` in place of `+` and `/`) with the
 trailing `=` padding removed. The list MUST NOT be empty and no string in it may
 be empty. Each string is at most 65,535 bytes of UTF-8. A node SHOULD refuse
-more than 1,024 strings in one list.
+more than 1,024 strings in one list. These are the format's ceilings. Proxies
+commonly cap a whole URL near 8 KB, so a caller with many or long strings SHOULD
+split them across requests.
 
 Worked example, one URI:
 
@@ -85,14 +93,14 @@ GET /api/v1/status
 
 The response body is a JSON object:
 
-| Field       | Type                                                          | Meaning                                                    |
-| ----------- | ------------------------------------------------------------- | ---------------------------------------------------------- |
-| `status`    | `"healthy"`, `"degraded"` or `"unhealthy"`                    | required                                                   |
-| `message`   | string                                                        | optional, human-readable                                   |
-| `schema`    | string[]                                                      | optional, what the node stores                             |
-| `fns`       | string[]                                                      | optional, read functions the node's locator grammar offers |
-| `resources` | `{ read?: string[], observe?: string[], receive?: string[] }` | optional, URI prefixes served per operation                |
-| `details`   | object                                                        | optional, free-form                                        |
+| Field       | Type                                                          | Meaning                                                                      |
+| ----------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `status`    | `"healthy"`, `"degraded"` or `"unhealthy"`                    | required                                                                     |
+| `message`   | string                                                        | optional, human-readable                                                     |
+| `schema`    | string[]                                                      | optional, names of what the node stores; opaque to callers                   |
+| `fns`       | string[]                                                      | optional, read functions the node offers (see 8.2); `read` is the plain read |
+| `resources` | `{ read?: string[], observe?: string[], receive?: string[] }` | optional, URI prefixes served per operation                                  |
+| `details`   | object                                                        | optional, free-form                                                          |
 
 The HTTP status is `200` when `status` is `"healthy"` and `503` otherwise. The
 body is the answer in both cases, so a client MUST parse it either way. An
@@ -172,7 +180,7 @@ slot          = <flag: 1 byte>
 A stored value that was written as bytes comes back under `flag = 1`. A value
 the node computes (a listing, a count) comes back under `flag = 0`.
 
-**Miss.** What "nothing is stored here" looks like is the executing client's
+**Miss.** What "nothing is stored here" looks like is the executing node's
 convention, carried in the payload. The bytes stores in `b3nd-save` answer a
 miss with an absent payload, which arrives as `null` (`flag = 0`, zero length).
 A stored empty value is different: `flag = 1`, zero length.
@@ -210,6 +218,15 @@ strings.
 The caller ends the subscription by closing the connection. A node SHOULD send
 `X-Accel-Buffering: no` so reverse proxies do not buffer the stream.
 
+Locators are patterns. `<prefix>/*` matches URIs one segment below the prefix
+and `<prefix>/**` matches at any depth. A bare prefix with no wildcard matches
+only that exact URI, so it never fires for the things stored under it. Patterns
+on `observe` take no `fn=`.
+
+A frame boundary carries no meaning: one `receive` of two outputs may arrive as
+one frame or as two. The stream has no heartbeat, so a quiet subscription and a
+dead connection look the same to the caller.
+
 Nothing is replayed: a caller sees changes from the moment it subscribed.
 
 ## 7. Errors
@@ -230,8 +247,11 @@ output says so in that output's result (section 4). A miss is a payload (section
 | `501`  | the node does not serve this operation                                                              |
 | `500`  | anything the node threw while serving the call                                                      |
 
-A locator the executing client rejects (for example a wildcard without a read
+A locator the executing node rejects (for example a wildcard without a read
 function, see 8.2) currently surfaces as `500`. See section 9.
+
+A client MUST NOT report a wire failure as a refusal. A `400` or `500` on
+`receive` means the call was not decided; it is not `accepted: false`.
 
 ## 8. What the binding leaves to others
 
@@ -239,13 +259,15 @@ function, see 8.2) currently surfaces as `500`. See section 9.
 
 CORS is not part of the binding. An operator who wants browsers to reach the
 node wraps the handler (`withCors` in this package; `--cors '*'` on `bnd node`).
-The wrapper answers `OPTIONS` with `204`.
+The wrapper answers `OPTIONS` with `204`. It has to allow the `POST` method and
+the `Content-Type` request header: `receive` sends `application/octet-stream`,
+which makes browsers send a preflight.
 
 ### 8.2 Locators
 
 The binding carries locators without reading them. Their grammar belongs to
-whatever client executes the read. The stores in `b3nd-save` share one,
-advertised in `status().fns`:
+whatever node executes the read. The stores in `b3nd-save` share one, advertised
+in `status().fns`:
 
 | Locator            | Answer                                       |
 | ------------------ | -------------------------------------------- |
@@ -254,7 +276,26 @@ advertised in `status().fns`:
 | `<prefix>?fn=find` | everything under the prefix, any depth       |
 | `…&format=uris`    | a JSON array of URIs instead of full outputs |
 
-A locator containing `*` or `**` MUST name its function with `fn=`.
+A listing answers in one slot under `flag = 0`. With `format=uris` the payload
+is a JSON array of full URIs:
+
+```
+read  mutable://open/notes?fn=ls&format=uris
+→     ["mutable://open/notes/1","mutable://open/notes/2"]
+```
+
+- A prefix with nothing under it answers `[]`, not `null`.
+- A trailing slash on the prefix makes no difference.
+- `ls` returns stored URIs exactly one segment below the prefix. It does not
+  return the names of deeper segments: with `notes/1` and `notes/drafts/2`
+  stored, `ls` on `notes` answers `notes/1` only. Use `find` to reach the rest.
+- Order is not promised here. A caller that needs one sorts.
+
+On `read`, a locator containing a wildcard (`*`, `?` or `**`) MUST name its
+function with `fn=`. This does not apply to `observe` (section 6).
+
+The usual way to load everything under a prefix is two steps: list with
+`format=uris`, then read the URIs. Section 9, gap 3, is why.
 
 ### 8.3 Identity, signatures, permissions
 
@@ -296,6 +337,9 @@ gap, not a failure.
 7. **What `accepted: true` promises is undefined.** The binding does not say
    whether it means stored or only accepted for storing, nor whether a batch is
    applied as a whole.
+8. **The reference client blurs the two error channels on `receive`.** On a
+   non-2xx answer `HttpClient` returns `accepted: false` for every output
+   instead of throwing, so a wire failure reads as a refusal.
 
 ## 10. Checking a node
 
