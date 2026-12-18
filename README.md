@@ -120,6 +120,16 @@ encode/decode pairs), `router/{route,errors}` + `http/{router,wire}` +
 `actions/standard` (route construction), and `grpc/proto/{types,convert}`
 (generated protobuf + b3nd converters).
 
+## The wire, written down
+
+- [`docs/http-binding.md`](./docs/http-binding.md) — what goes on the wire over
+  HTTP, precisely enough to reimplement (draft 0), with its known gaps.
+- [`conformance/`](./conformance/) — a dependency-free client, a black-box
+  runner (`deno run --allow-net conformance/run.ts <node-url>`), a move command
+  and two small rigs.
+- [`docs/mcp-notes.md`](./docs/mcp-notes.md) — how a node behaves for an
+  assistant over MCP today.
+
 ## Development
 
 ```bash
