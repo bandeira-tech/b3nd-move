@@ -1,9 +1,9 @@
 # Building an app on a node
 
-**Status:** a recipe, 2026-12-18. It is what three independent builds converged
-on: the demo on b3nd.org and two apps written by coding agents that were given
-only [`http-binding.md`](./http-binding.md), the protocol document and
-[`conformance/pin.js`](../conformance/pin.js).
+**Status:** a recipe, 2026-12-18. It is what four independent builds converged
+on: the demo written for b3nd.org and three apps written by coding agents that
+were given only [`http-binding.md`](./http-binding.md), the protocol document
+and [`conformance/pin.js`](../conformance/pin.js).
 
 An app built this way has no backend of its own. It is a page, plus a node
 address the person can change.
@@ -12,8 +12,9 @@ address the person can change.
 
 1. **Ask the node what it serves.** Read `status()` once at start. Match the URI
    prefix you plan to use against `resources.receive` and `resources.read` as
-   patterns, and stop with a clear message if it is not covered. Whether
-   `resources.observe` lists anything decides step 5.
+   patterns, and stop with a clear message if it is not covered. If you have no
+   prefix yet, take one inside the first pattern the node accepts, as the sample
+   below does. Whether `resources.observe` lists anything decides step 5.
 2. **Give each person their own prefix.** Generate a random id once, keep it in
    the browser, and put everything under `<something the node accepts>/<id>/`.
    On a node that takes anyone's writes this is what keeps two people apart. It
@@ -110,7 +111,7 @@ file.
 ## Handing this to a coding agent
 
 Give it the two documents and `pin.js`, and say what you want. This is the
-instruction both agent builds started from, in short:
+instruction the agent builds started from, in short:
 
 > Build a small shared notes app as a single web page. It must have no backend
 > of its own: it stores and reads its notes through a b3nd node at
@@ -119,7 +120,8 @@ instruction both agent builds started from, in short:
 > which prefixes it accepts. Verify it works by adding two notes through the
 > app's own code and reading them back with a fresh client.
 
-Both runs reached a working app in eight tool calls.
+Three runs each reached a working app in eight or nine tool calls. The third was
+also given this recipe, and built a shared checklist instead.
 
 ## What an app built this way does not have yet
 
