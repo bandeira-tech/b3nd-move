@@ -6,13 +6,27 @@
  * JSON per-slot results.
  */
 
-import { receiveAction } from "../actions/standard.ts";
+import { receiveAction, receiveSettledAction } from "../actions/standard.ts";
 import { BadRequest } from "../router/errors.ts";
 import type { HttpBatchCodec } from "./codec.ts";
 import { httpRequest, route } from "./router.ts";
 import { json } from "./wire.ts";
 
-export function receiveRoute(codec: HttpBatchCodec) {
+/**
+ * When the answer to `receive` is given.
+ *
+ * - `"pipeline"` (default): as soon as the node's programs have accepted
+ *   or refused each output. A rig dispatches to its connections after
+ *   that, so `accepted: true` does not yet mean stored.
+ * - `"settled"`: once every connection has answered. `accepted: true`
+ *   then means every connection the output went to accepted it.
+ */
+export type ReceiveAck = "pipeline" | "settled";
+
+export function receiveRoute(
+  codec: HttpBatchCodec,
+  ack: ReceiveAck = "pipeline",
+) {
   return route({
     on: httpRequest("POST", "/api/v1/receive"),
     decode: async ({ req }) => {
@@ -24,7 +38,7 @@ export function receiveRoute(codec: HttpBatchCodec) {
       }
       return [outputs] as const;
     },
-    action: receiveAction,
+    action: ack === "settled" ? receiveSettledAction : receiveAction,
     encode: (results) => json(results, 200),
   });
 }

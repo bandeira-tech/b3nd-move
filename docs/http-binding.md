@@ -147,6 +147,13 @@ per output, in request order:
 output. `errorDetail` MAY carry a structured form. A `200` therefore does not
 mean every output was accepted; the client MUST read each result.
 
+**When the answer is given** is the operator's choice (`httpApi`'s `ack`
+option). With `"pipeline"`, the default, a node answers once its programs have
+accepted or refused each output; a rig hands the output to its stores after
+that, so `accepted: true` does not yet mean stored. With `"settled"` the node
+answers once every connection has answered, and `accepted: true` means every
+connection the output went to accepted it.
+
 Worked example, writing `{"text":"hi"}` to the URI above:
 
 ```
@@ -340,9 +347,11 @@ gap, not a failure.
 6. **Grammar errors surface as `500`** in the released packages, although the
    caller caused them. From the next releases a node marks such an error with
    `code: "INVALID_URI"` and the HTTP dispatcher answers `400`.
-7. **What `accepted: true` promises is undefined.** The binding does not say
-   whether it means stored or only accepted for storing, nor whether a batch is
-   applied as a whole.
+7. **By default `accepted: true` does not mean stored.** A rig answers before
+   its connections have, so a write a store then refuses still reads as
+   accepted. From the next release an operator can choose `ack: "settled"`
+   (section 4) on the HTTP transport. The default is unchanged, a caller cannot
+   tell from the node which one it got, and a batch is not applied as a whole.
 8. **The reference client blurs the two error channels on `receive`.** On a
    non-2xx answer `HttpClient` returns `accepted: false` for every output
    instead of throwing, so a wire failure reads as a refusal.

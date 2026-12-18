@@ -31,6 +31,7 @@
  */
 
 import type {
+  B3ndError,
   Output,
   ReceiveResult,
   StatusResult,
@@ -46,6 +47,79 @@ export const receiveAction: Action<
   readonly [outputs: Output[]],
   PromiseLike<ReceiveResult[]>
 > = (pin, [outputs]) => pin.receive(outputs);
+
+/**
+ * The part of a rig's operation handle `receiveSettledAction` relies on.
+ * Duck-typed so this package keeps no dependency on the rig's class.
+ */
+interface SettlingOperation extends PromiseLike<ReceiveResult[]> {
+  on(
+    event: "handle:emit",
+    handler: (e: { input: Output; emissions: Output[] }) => unknown,
+  ): unknown;
+  on(
+    event: "route:error",
+    handler: (
+      e: { emission: Output; error?: string; errorDetail?: B3ndError },
+    ) => unknown,
+  ): unknown;
+  readonly settled: PromiseLike<unknown>;
+}
+
+/**
+ * `pin.receive(outputs)`, answering only once the outputs have been
+ * handed to every connection and each has answered.
+ *
+ * A rig acknowledges when its programs accept an output and dispatches to
+ * its connections afterwards, so its plain answer can say
+ * `accepted: true` for an output a store then refuses. A local caller can
+ * wait on the operation handle. A remote caller cannot: no handle crosses
+ * the wire. This action does the waiting on the caller's behalf and folds
+ * what the connections said back into the answer.
+ *
+ * The rule is the strict one: an output is `accepted` only if every
+ * connection it was dispatched to accepted it. The first refusal's error
+ * is reported.
+ *
+ * A node that is not a rig (no operation handle) already answers for
+ * itself, and its answer passes through unchanged.
+ */
+export const receiveSettledAction: Action<
+  readonly [outputs: Output[]],
+  Promise<ReceiveResult[]>
+> = async (pin, [outputs]) => {
+  const op = pin.receive(outputs) as
+    & PromiseLike<ReceiveResult[]>
+    & Partial<SettlingOperation>;
+  if (typeof op.on !== "function" || op.settled === undefined) return await op;
+
+  // emission → the input output it was derived from
+  const owner = new Map<Output, Output>();
+  // input output (and its uri, as a fallback) → its first refusal
+  const refused = new Map<Output | string, ReceiveResult>();
+  op.on("handle:emit", ({ input, emissions }) => {
+    for (const emission of emissions) owner.set(emission, input);
+  });
+  op.on("route:error", ({ emission, error, errorDetail }) => {
+    const input = owner.get(emission) ?? emission;
+    const refusal: ReceiveResult = {
+      accepted: false,
+      error: error ?? "not stored",
+      ...(errorDetail ? { errorDetail } : {}),
+    };
+    if (!refused.has(input)) refused.set(input, refusal);
+    if (!refused.has(input[0])) refused.set(input[0], refusal);
+  });
+
+  const results = await op;
+  await op.settled;
+  if (refused.size === 0) return results;
+  return results.map((result, i) =>
+    result.accepted
+      ? refused.get(outputs[i]) ?? refused.get(outputs[i][0]) ?? result
+      : result
+  );
+};
 
 /**
  * `pin.read(urls)` — passthrough. The shared action owns no wire

@@ -10,6 +10,15 @@ and this project adheres to
 
 ### Added
 
+- **`ack: "settled"` on the HTTP transport.**
+  `httpApi(rig, { codec, ack:
+  "settled" })` answers `receive` only once every
+  connection has answered, and folds their refusals back into the per-output
+  results, so `accepted: true` means stored. A rig acknowledges before it
+  dispatches, and a remote caller has no operation handle to wait on; this does
+  the waiting for it. The default (`"pipeline"`) is unchanged.
+  `receiveSettledAction` is exported from `./actions/standard` for other
+  transports and custom routes.
 - **A node says what it speaks.** `httpApi` now merges a `wire` object into
   `GET /api/v1/status`:
   `{ binding: "b3nd-http/draft-0", codec: "outputs-frame" }`. `HttpBatchCodec`

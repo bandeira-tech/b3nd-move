@@ -61,7 +61,7 @@ import type { HttpBatchCodec } from "./codec.ts";
 import { dispatchHttp } from "./router.ts";
 import { observeRoute } from "./observe.ts";
 import { readRoute } from "./read.ts";
-import { receiveRoute } from "./receive.ts";
+import { type ReceiveAck, receiveRoute } from "./receive.ts";
 import { statusRoute, type StatusRouteOptions } from "./status.ts";
 
 // ── Types ──
@@ -75,6 +75,12 @@ import { statusRoute, type StatusRouteOptions } from "./status.ts";
 export interface HttpApiOptions extends Partial<StatusRouteOptions> {
   /** Operator-declared codec for read responses + receive bodies. Required. */
   codec: HttpBatchCodec;
+  /**
+   * When `receive` answers. `"pipeline"` (default) answers once the node's
+   * programs have decided; `"settled"` waits until every connection has
+   * answered, so `accepted: true` means stored. See `ReceiveAck`.
+   */
+  ack?: ReceiveAck;
 }
 
 /**
@@ -105,7 +111,7 @@ export function httpApi(
     : { binding: HTTP_BINDING };
   const routes = [
     statusRoute({ statusMeta: { wire, ...options.statusMeta } }),
-    receiveRoute(options.codec),
+    receiveRoute(options.codec, options.ack),
     readRoute(options.codec),
     observeRoute,
   ];
