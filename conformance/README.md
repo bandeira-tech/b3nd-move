@@ -14,6 +14,8 @@ double as proof the wire is small enough to reimplement.
 
 ```sh
 deno run --allow-net conformance/run.ts https://your-node.example
+# or, inside this repository:
+deno task conformance https://your-node.example
 ```
 
 Start a local one first if you have none:
