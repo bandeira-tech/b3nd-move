@@ -1,6 +1,6 @@
 // deno-lint-ignore-file no-import-prefix
-// (inline jsr: specifiers on purpose: this file must load standalone,
-// by path or by URL, through `bnd node --rig`.)
+// (inline jsr: specifiers on purpose: this file must load standalone
+// through `bnd node --rig <path>`, with no import map beside it.)
 /**
  * The smallest standard node: one in-memory bytes store behind the
  * three verbs. Used to exercise the conformance runner locally.
