@@ -511,6 +511,33 @@ await gap("12. a listing works when its prefix is long", async () => {
   }
 });
 
+await gap(
+  "13. a listing prefix is matched exactly, case included",
+  async () => {
+    if (!hasFind) return [true, "node does not advertise find"];
+    await pin.receive([
+      [`${root}/Case/1`, toBytes(1)],
+      [`${root}/case/1`, toBytes(2)],
+    ]);
+    try {
+      const [[, uris]] = await pin.read([`${root}/Case/?fn=find&format=uris`]);
+      const listed = Array.isArray(uris) ? (uris as string[]) : [];
+      const leaked = listed.filter((uri) => !uri.startsWith(`${root}/Case/`));
+      const ok = listed.includes(`${root}/Case/1`) && leaked.length === 0;
+      return [
+        !ok,
+        ok
+          ? "…/Case/ lists only what is under …/Case/"
+          : leaked.length > 0
+          ? `…/Case/ also listed ${brief(leaked)}`
+          : `answered ${brief(uris)}`,
+      ];
+    } catch (e) {
+      return [true, brief((e as Error).message)];
+    }
+  },
+);
+
 // ── report ──────────────────────────────────────────────────────────
 
 const count = (kind: Kind, outcome: Outcome) =>

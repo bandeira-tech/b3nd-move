@@ -418,7 +418,12 @@ and 12) and reports each as a gap, not a failure.
     bytes.** That platform caps the length of a `LIKE` pattern, and the SQLite
     store lists with one, so `ls`, `find` and `count` answer `500` ("LIKE or
     GLOB pattern too complex") for ordinary prefixes on the Cloudflare image.
-    Observed under `wrangler dev`.
+    Observed under `wrangler dev`. A fix is on a `b3nd-save` branch, unreleased:
+    the prefix is compared exactly instead of as a pattern.
+13. **On the SQLite store a listing prefix ignores ASCII case.** `LIKE` folds
+    case in SQLite, so a listing under `…/Alice/` also returns what is under
+    `…/alice/`. The memory store compares exactly. The same unreleased fix
+    closes this.
 
 ## 10. Checking a node
 
