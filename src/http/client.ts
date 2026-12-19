@@ -64,8 +64,29 @@ export interface HttpClientConfig {
   codec: HttpBatchCodec;
   /** Optional custom headers. */
   headers?: Record<string, string>;
-  /** Request timeout in milliseconds (default: 30000). */
+  /**
+   * How long one `receive`, `read` or `status` may take, in
+   * milliseconds, from the request leaving to the last byte of the
+   * answer being read (default: 30000). `observe` is not bounded by it;
+   * the caller's signal ends that.
+   */
   timeout?: number;
+  /**
+   * The function requests are sent with. Defaults to the global `fetch`,
+   * looked up at each call. Pass another to reach a node that is not at
+   * a public address: a Cloudflare service binding, a handler in the
+   * same process, a test double.
+   *
+   * @example
+   * ```ts
+   * // A Worker talking to another Worker through a service binding.
+   * new HttpClient({ url: "https://node", codec, fetch: (input, init) => env.NODE.fetch(input, init) });
+   * // A node in the same process, with no socket in between.
+   * const handle = httpApi(rig, { codec });
+   * new HttpClient({ url: "http://in-process", codec, fetch: (input, init) => handle(new Request(input, init)) });
+   * ```
+   */
+  fetch?: typeof fetch;
   /**
    * Pre-send hook. Receives the in-flight request; mutate `url`,
    * `headers`, or `body` before it leaves. Use this for auth, tracing,
@@ -89,6 +110,7 @@ export class HttpClient implements ProtocolInterfaceNode {
   private headers: Record<string, string>;
   private timeout: number;
   private preSend: HttpPreSend | undefined;
+  private send: typeof fetch;
 
   /** The base URL this client connects to. */
   readonly url: string;
@@ -100,6 +122,9 @@ export class HttpClient implements ProtocolInterfaceNode {
     this.headers = config.headers || {};
     this.timeout = config.timeout || 30000;
     this.preSend = config.preSend;
+    // The global is looked up at each call, so replacing it later (a
+    // polyfill, a test) is seen by clients made before.
+    this.send = config.fetch ?? ((input, init) => fetch(input, init));
   }
 
   /**
@@ -130,41 +155,61 @@ export class HttpClient implements ProtocolInterfaceNode {
   }
 
   /**
-   * Unary request with timeout. Wraps network/abort failures in
-   * `TransportError` / `TimeoutError` so callers can branch on cause.
+   * One request and the reading of its answer, under one deadline.
+   *
+   * `consume` reads the response; the deadline covers it, so an answer
+   * that starts and then stalls times out like one that never starts.
+   * A failure to send is a `TransportError`, running out of time a
+   * `TimeoutError`, and whatever `consume` throws is thrown as it is.
+   * The deadline holds even when the `fetch` in use ignores its signal.
    */
-  private async request(
+  private async request<T>(
     path: string,
     init: { method: string; body?: BodyInit | null; contentType?: string },
-    operation?: string,
-  ): Promise<Response> {
+    operation: string,
+    consume: (response: Response) => Promise<T>,
+  ): Promise<T> {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), this.timeout);
-
-    try {
-      const { url, headers, body } = await this.prepare(
-        path,
-        init.body ?? null,
-        init.contentType,
-      );
-      const response = await fetch(url, {
-        method: init.method,
-        headers,
-        body,
-        signal: controller.signal,
-      });
-      return response;
-    } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") {
-        throw new TimeoutError("http", this.timeout, operation, {
-          cause: error,
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        reject(new TimeoutError("http", this.timeout, operation));
+        controller.abort();
+      }, this.timeout);
+    });
+    const work = (async () => {
+      let response: Response;
+      try {
+        const { url, headers, body } = await this.prepare(
+          path,
+          init.body ?? null,
+          init.contentType,
+        );
+        response = await this.send(url, {
+          method: init.method,
+          headers,
+          body,
+          signal: controller.signal,
         });
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") {
+          throw new TimeoutError("http", this.timeout, operation, {
+            cause: error,
+          });
+        }
+        throw new TransportError(
+          "http",
+          error instanceof Error ? error.message : String(error),
+          { cause: error },
+        );
       }
-      throw new TransportError(
-        "http",
-        error instanceof Error ? error.message : String(error),
-        { cause: error },
-      );
+      return await consume(response);
+    })();
+    // When the deadline wins, the abandoned work fails later; that
+    // failure has nobody to tell.
+    work.catch(() => {});
+    try {
+      return await Promise.race([work, expired]);
     } finally {
       clearTimeout(timeoutId);
     }
@@ -221,20 +266,29 @@ export class HttpClient implements ProtocolInterfaceNode {
         validPayloads,
         { lenSize: 4 },
       ) as unknown as BodyInit;
-      const response = await this.request(`/api/v1/receive?u=${u}`, {
-        method: "POST",
-        body,
-        contentType: "application/octet-stream",
-      }, "receive");
+      const answer = await this.request(
+        `/api/v1/receive?u=${u}`,
+        {
+          method: "POST",
+          body,
+          contentType: "application/octet-stream",
+        },
+        "receive",
+        async (response) =>
+          response.ok
+            ? { results: await response.json() as ReceiveResult[] }
+            : {
+              refused: `HTTP ${response.status} ${response.statusText}`
+                .trim(),
+            },
+      );
 
-      if (!response.ok) {
-        const errorMsg = `HTTP ${response.status} ${response.statusText}`
-          .trim();
+      if ("refused" in answer) {
         for (const idx of validIndices) {
-          results[idx] = { accepted: false, error: errorMsg };
+          results[idx] = { accepted: false, error: answer.refused };
         }
       } else {
-        const serverResults: ReceiveResult[] = await response.json();
+        const serverResults = answer.results;
         for (let j = 0; j < validIndices.length; j++) {
           results[validIndices[j]] = serverResults[j] ?? {
             accepted: false,
@@ -255,33 +309,39 @@ export class HttpClient implements ProtocolInterfaceNode {
   async read<T = unknown>(urls: string[]): Promise<Output<T>[]> {
     if (urls.length === 0) return [];
     const u = encodeUrlList(urls);
-    const response = await this.request(`/api/v1/read?u=${u}`, {
-      method: "POST",
-    }, "read");
-    if (!response.ok) {
-      const body = await response.text();
-      throw new RequestError(
-        "http",
-        `read failed: HTTP ${response.status} ${response.statusText}${
-          body ? `: ${body}` : ""
-        }`,
-        {
-          status: response.status,
-          body,
-          operation: "read",
-        },
-      );
-    }
-    // Hand the Response off to the codec — it owns the wire shape.
-    try {
-      return (await this.codec.decodeReadResponse(response)) as Output<T>[];
-    } catch (e) {
-      throw new RequestError(
-        "http",
-        `read failed: ${e instanceof Error ? e.message : String(e)}`,
-        { status: response.status, operation: "read" },
-      );
-    }
+    return await this.request(
+      `/api/v1/read?u=${u}`,
+      { method: "POST" },
+      "read",
+      async (response) => {
+        if (!response.ok) {
+          const body = await response.text();
+          throw new RequestError(
+            "http",
+            `read failed: HTTP ${response.status} ${response.statusText}${
+              body ? `: ${body}` : ""
+            }`,
+            {
+              status: response.status,
+              body,
+              operation: "read",
+            },
+          );
+        }
+        // Hand the Response off to the codec — it owns the wire shape.
+        try {
+          return (await this.codec.decodeReadResponse(response)) as Output<
+            T
+          >[];
+        } catch (e) {
+          throw new RequestError(
+            "http",
+            `read failed: ${e instanceof Error ? e.message : String(e)}`,
+            { status: response.status, operation: "read" },
+          );
+        }
+      },
+    );
   }
 
   async *observe(
@@ -297,7 +357,7 @@ export class HttpClient implements ProtocolInterfaceNode {
 
     let response: Response;
     try {
-      response = await fetch(url, {
+      response = await this.send(url, {
         method: "POST",
         headers,
         body,
@@ -370,17 +430,16 @@ export class HttpClient implements ProtocolInterfaceNode {
 
   async status(): Promise<StatusResult> {
     try {
-      const response = await this.request("/api/v1/status", {
-        method: "GET",
-      }, "status");
-
-      if (!response.ok) {
-        return {
-          status: "unhealthy",
-          message: `status check failed: HTTP ${response.status}`,
-        };
-      }
-      return await response.json() as StatusResult;
+      return await this.request(
+        "/api/v1/status",
+        { method: "GET" },
+        "status",
+        async (response): Promise<StatusResult> =>
+          response.ok ? await response.json() as StatusResult : {
+            status: "unhealthy",
+            message: `status check failed: HTTP ${response.status}`,
+          },
+      );
     } catch (error) {
       return {
         status: "unhealthy",

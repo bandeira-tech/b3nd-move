@@ -10,6 +10,12 @@ and this project adheres to
 
 ### Added
 
+- **`HttpClient` takes the `fetch` it sends with.**
+  `new HttpClient({ url, codec, fetch })`. The client always called the global
+  `fetch`, so it could not reach a node that has no public address: a Cloudflare
+  Worker's service binding, or a handler in the same process. Callers in that
+  position wrote their own client. `fetch` defaults to the global one, looked up
+  at each call as before. `observe` uses it too.
 - **`mcpJsonOverBytes()`, an MCP codec for a bytes node and a caller that speaks
   JSON.** With the default codec an assistant reads stored bytes as
   `{"0":123,…}` and its JSON writes never become bytes. This codec encodes a
@@ -48,6 +54,19 @@ and this project adheres to
   under `conformance/` (not published). The client also reads a node's
   `status().resources` patterns (`matches`, `serves`). `deno task test` now runs
   the kit's own tests, and `deno task conformance <address>` runs the runner.
+
+### Fixed
+
+- **`HttpClient`'s `timeout` covers the whole request.** The timer stopped when
+  the response head arrived. An answer that started and then stalled was read
+  for as long as the other side kept the connection open: with `timeout: 40`, a
+  `read` whose body stopped after two bytes was still waiting 1,500 ms later.
+  The deadline now runs until the answer has been read, for `receive`, `read`
+  and `status`, and holds when the `fetch` in use ignores its signal. Running
+  out of time is a `TimeoutError` as before; `receive` reports it on each output
+  and `status` as `unhealthy`. A request that takes longer than `timeout` to
+  deliver its body used to complete and now times out: raise `timeout` for
+  those. `observe` is unchanged and ends on the caller's signal.
 
 ## [0.21.0] — 2026-07-31
 
