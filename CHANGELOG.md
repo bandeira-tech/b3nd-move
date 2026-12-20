@@ -50,6 +50,22 @@ and this project adheres to
   optional `req`. Without the ask the message is the same, byte for byte, as
   before. `outputFromProto` always reads `rows`; `outputToProtoNested` is the
   new encoder.
+- **A listing read over WebSocket keeps its rows' bytes** with
+  `wsJsonEnvelopeBase64`, which tagged a slot's own bytes as `$bytes` but let a
+  listing's rows cross as `{"0":123,…}`. The read envelope may now carry
+  `accept` beside `payload`, taken from the new optional `WsBatchCodec.accept`;
+  `wsJsonEnvelopeBase64` sets it to `application/json; outputs-frame=2`, and the
+  server then spells a list of outputs holding bytes as
+  `{"$rows": [[uri, payload], …]}`, each row's bytes tagged `$bytes`. Servers
+  built before the field ignore it. `WsEncodeCtx.accept` carries the ask to
+  `encodeRead`, and `decodeReadResponse` gets the client's ask as an optional
+  second argument, so `$rows` is read back only when the client asked. Without
+  the ask the frame is the same, byte for byte, as before. `wsJsonEnvelope` is
+  unchanged.
+- **Wire bytes of a 100-row listing of 500-byte records**, without and with the
+  ask: outputs-frame 488,883 → 51,773; NDJSON 488,898 → 69,798; gRPC-HTTP binary
+  488,886 → 52,071; gRPC-HTTP JSON 651,870 → 72,627; WebSocket
+  (`wsJsonEnvelopeBase64`) 488,951 → 69,851.
 
 ## [0.21.0] — 2026-07-31
 
