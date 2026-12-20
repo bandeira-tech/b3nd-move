@@ -1,7 +1,7 @@
 /// <reference lib="deno.ns" />
 import { assertEquals, assertRejects } from "@std/assert";
 import type { Output } from "@bandeira-tech/b3nd-core/types";
-import { httpOutputsFrame } from "./outputs-frame.ts";
+import { acceptsNestedLists, httpOutputsFrame } from "./outputs-frame.ts";
 import type { Scheduler } from "../scheduler.ts";
 import { encodeUrlList } from "../url-list.ts";
 import { encodeBytesList } from "../bytes-list.ts";
@@ -173,4 +173,40 @@ Deno.test("httpOutputsFrame: custom scheduler injection is invoked exactly once 
   });
   assertEquals(res.status, 200);
   assertEquals(callCount, 1, "custom scheduler was not invoked during encode");
+});
+
+Deno.test("acceptsNestedLists: only an explicit outputs-frame=2 ask counts", () => {
+  const yes = [
+    "application/octet-stream; outputs-frame=2",
+    "application/octet-stream;outputs-frame=3",
+    'Application/Octet-Stream; Outputs-Frame="2"',
+    "text/plain, application/octet-stream; outputs-frame=2; q=0.5",
+  ];
+  const no = [
+    null,
+    "",
+    "*/*",
+    "application/octet-stream",
+    "application/octet-stream; outputs-frame=1",
+    "application/octet-stream; outputs-frame=two",
+    "application/octet-stream; outputs-frame=2; q=0",
+    "application/json; outputs-frame=2",
+  ];
+  for (const accept of yes) assertEquals(acceptsNestedLists(accept), true);
+  for (const accept of no) assertEquals(acceptsNestedLists(accept), false);
+});
+
+Deno.test("httpOutputsFrame: sends flag 2 only to a request that asks", async () => {
+  const outputs: Output[] = [
+    ["s://ls", [["s://a", new Uint8Array([1])], ["s://?c", { next: null }]]],
+  ];
+  const read = async (headers: HeadersInit) => {
+    const res = await codec.encode(outputs, {
+      req: new Request("http://x/api/v1/read", { headers }),
+      signal: new AbortController().signal,
+    });
+    return new Uint8Array(await res.arrayBuffer());
+  };
+  assertEquals((await read({}))[0], 0);
+  assertEquals((await read({ Accept: codec.accept! }))[0], 2);
 });

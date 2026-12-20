@@ -115,11 +115,13 @@ export class HttpClient implements ProtocolInterfaceNode {
     path: string,
     body: BodyInit | null = null,
     contentType?: string,
+    accept?: string,
   ): Promise<{ url: URL; headers: Headers; body: BodyInit | null }> {
     const headers = new Headers({ ...this.headers });
     if (body !== null && contentType) {
       headers.set("Content-Type", contentType);
     }
+    if (accept) headers.set("Accept", accept);
     const req: HttpPreSendRequest = {
       url: new URL(`${this.baseUrl}${path}`),
       headers,
@@ -135,7 +137,12 @@ export class HttpClient implements ProtocolInterfaceNode {
    */
   private async request(
     path: string,
-    init: { method: string; body?: BodyInit | null; contentType?: string },
+    init: {
+      method: string;
+      body?: BodyInit | null;
+      contentType?: string;
+      accept?: string;
+    },
     operation?: string,
   ): Promise<Response> {
     const controller = new AbortController();
@@ -146,6 +153,7 @@ export class HttpClient implements ProtocolInterfaceNode {
         path,
         init.body ?? null,
         init.contentType,
+        init.accept,
       );
       const response = await fetch(url, {
         method: init.method,
@@ -255,8 +263,11 @@ export class HttpClient implements ProtocolInterfaceNode {
   async read<T = unknown>(urls: string[]): Promise<Output<T>[]> {
     if (urls.length === 0) return [];
     const u = encodeUrlList(urls);
+    // The codec may ask for a richer response shape it can decode; a
+    // server that does not know the ask answers as before.
     const response = await this.request(`/api/v1/read?u=${u}`, {
       method: "POST",
+      accept: this.codec.accept,
     }, "read");
     if (!response.ok) {
       const body = await response.text();

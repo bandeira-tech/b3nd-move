@@ -42,4 +42,10 @@ export interface HttpBatchCodec {
   decode(req: Request): Output[] | Promise<Output[]>;
   /** Client side: parse a successful read response into `Output[]`. Dual of `encode`. */
   decodeReadResponse(res: Response): Output[] | Promise<Output[]>;
+  /**
+   * Client side: the `Accept` header read requests carry. A codec sets it
+   * to ask for a response shape it decodes but older readers do not; its
+   * `encode` reads it back from `ctx.req` and answers as before without it.
+   */
+  accept?: string;
 }

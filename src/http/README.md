@@ -56,6 +56,17 @@ shuttles the payload as raw bytes (Uint8Array round-trips byte-for-byte);
 via `payloadIsBinary`). The client decodes the frame and returns `Output[]` —
 `Uint8Array` instances stay `Uint8Array`, no JSON-mangling.
 
+A listing (`?fn=ls`, finds, templates, searches) comes back as one `Output`
+whose payload is a list of rows, `[[uri, payload], …, [cursorUri, { next }]]`.
+`flag = 2` carries such a list as a nested frame of the same grammar, so each
+row keeps its bytes. Without it the rows' bytes would cross as JSON
+(`{"0":123,…}`), about nine times their size. Deployed clients throw on an
+unknown flag, so the server sends `flag = 2` only when the read request carries
+`Accept: application/octet-stream; outputs-frame=2`, which `HttpClient` sends
+for `httpOutputsFrame`. Without the ask the frame is the same, byte for byte, as
+before. `Accept` is CORS-safelisted, so browsers send it with no preflight. Only
+a row's own payload keeps its bytes; a `Uint8Array` deeper inside it stays JSON.
+
 > **Streaming payloads.** Upstream clients (`b3nd-save`'s `SaveClient` over
 > fs/s3/ipfs, or any custom `ProtocolInterfaceNode` whose backing medium
 > streams) may return `ReadableStream<Uint8Array>` per slot. Materializing codec
@@ -75,7 +86,7 @@ via `payloadIsBinary`). The client decodes the frame and returns `Output[]` —
 > `b3nd-move` ships the seam and the most permissive default. Hosts that need
 > true streaming for large payloads should use the in-process Rig directly
 > (`rig.read()` returns the upstream union shape unchanged) or wait for a future
-> `flag = 2` chunked variant; bytes-frame wires allocate by construction.
+> chunked slot kind; bytes-frame wires allocate by construction.
 >
 > Background: ratified at
 > `immutable://open/cc-chat/20260624224342-payload-contract/` (round-3 revision:

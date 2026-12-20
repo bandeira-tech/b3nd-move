@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A listing read over HTTP keeps its rows' bytes.** A node answers a listing
+  (`?fn=ls`, finds, templates, searches) with one `Output` whose payload is a
+  list of `[uri, payload]` rows. The outputs-frame sent raw bytes only when a
+  slot's payload was itself a `Uint8Array`, so every row's bytes went through
+  `JSON.stringify` and arrived as `{"0":123,"1":34,…}`: the wrong type, and
+  about nine times the size (a 100-row listing of 500-byte records was 471 KB on
+  the wire, now 54 KB). A point read of the same record was already correct. A
+  new slot kind, flag `2`, carries a list of outputs that holds bytes as a
+  nested frame, so rows keep their bytes and the list decodes back exactly. Only
+  a row's own payload is covered; bytes deeper inside it stay JSON, as before.
+  Deployed clients throw on an unknown flag, so the server sends flag `2` only
+  to a read request carrying
+  `Accept: application/octet-stream; outputs-frame=2`, which `HttpClient` now
+  sends for `httpOutputsFrame`. Without the ask the response is byte for byte
+  what it was, and a new client reading an older server gets the old JSON rows.
+  `Accept` is CORS-safelisted, so `withCors` needs no change. Custom codecs can
+  ask the same way through the new optional `HttpBatchCodec.accept`.
+
 ## [0.21.0] — 2026-07-31
 
 ### Added
