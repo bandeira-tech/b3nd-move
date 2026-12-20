@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A locator the caller got wrong is a 400, not a 500.** A node that refuses a
+  locator says so with an error whose `code` is `"INVALID_URI"` (b3nd-core's
+  `ErrorCode.INVALID_URI`; b3nd-save's `LocatorError`, `TemplateError` and
+  `SearchError` carry it). The HTTP router answered every such refusal with a
+  500, as if the node had failed. It now answers 400 with the same message,
+  reading the code off the error without importing the node's package. Any other
+  error is still a 500.
+
 ## [0.21.0] — 2026-07-31
 
 ### Added

@@ -185,6 +185,34 @@ Deno.test("dispatchHttp: arbitrary thrown error → 500 + message", async () => 
   assertEquals(await res.text(), "kaboom");
 });
 
+Deno.test("dispatchHttp: a node refusing the caller's locator → 400 + message", async () => {
+  // As b3nd-save's LocatorError, TemplateError and SearchError do.
+  const refusal = Object.assign(new Error("Unknown read param: x"), {
+    code: "INVALID_URI",
+  });
+  const r = route({
+    on: httpRequest("GET", "/api/v1/x"),
+    decode: () => [] as const,
+    action: () => Promise.reject(refusal),
+    encode: () => new Response("never"),
+  });
+  const res = await dispatchHttp(buildRig(), [r], req("/api/v1/x"));
+  assertEquals(res.status, 400);
+  assertEquals(await res.text(), "Unknown read param: x");
+  // Any other code is still the node's failure.
+  const failure = Object.assign(new Error("disk"), { code: "STORAGE_ERROR" });
+  const s = route({
+    on: httpRequest("GET", "/api/v1/x"),
+    decode: () => [] as const,
+    action: () => Promise.reject(failure),
+    encode: () => new Response("never"),
+  });
+  assertEquals(
+    (await dispatchHttp(buildRig(), [s], req("/api/v1/x"))).status,
+    500,
+  );
+});
+
 Deno.test("dispatchHttp: InternalError thrown explicitly → 500 + message", async () => {
   const r = route({
     on: httpRequest("GET", "/api/v1/x"),

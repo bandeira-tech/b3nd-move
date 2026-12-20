@@ -163,6 +163,7 @@ export function httpRequest(
  *   every matcher returns null                  → 404
  *   only `{ allow }` results                    → 405 with the `Allow:` union
  *   `decode`/`action`/`encode` throws HttpError → status + plain-text body
+ *   an error with `code: "INVALID_URI"`         → 400 with that message
  *   anything else thrown                        → 500 with that message
  *   `encode` returns undefined                  → 204 No Content
  *   first `{ params }` hit                      → run action → encode
@@ -227,5 +228,15 @@ function renderError(e: unknown): Response {
     return new Response(e.message, { status: e.status });
   }
   const msg = e instanceof Error ? e.message : String(e);
+  // A node that refuses a locator the caller wrote (an unknown read
+  // param, a malformed template, a search with no words) says so with
+  // b3nd-core's `ErrorCode.INVALID_URI`. That is the caller's mistake, so
+  // it is a 400, read off the code without importing the node's package.
+  if (hasCode(e, "INVALID_URI")) return new Response(msg, { status: 400 });
   return new Response(msg, { status: 500 });
+}
+
+function hasCode(e: unknown, code: string): boolean {
+  return typeof e === "object" && e !== null &&
+    (e as { code?: unknown }).code === code;
 }
