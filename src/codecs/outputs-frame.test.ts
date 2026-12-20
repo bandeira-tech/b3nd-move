@@ -166,8 +166,8 @@ Deno.test("encode: maxCount enforced", () => {
 });
 
 Deno.test("decode: rejects invalid flag byte", () => {
-  // flag=2 (illegal), uri-len=1, "x", payload-len=0
-  const buf = new Uint8Array([2, 0, 1, 0x78, 0, 0, 0, 0]);
+  // flag=3 (illegal), uri-len=1, "x", payload-len=0
+  const buf = new Uint8Array([3, 0, 1, 0x78, 0, 0, 0, 0]);
   assertThrows(() => decodeOutputsFrame(buf), TypeError, "Invalid slot flag");
 });
 
@@ -265,4 +265,196 @@ Deno.test("decode: enforces maxPayloadBytes", () => {
     TypeError,
     "maxPayloadBytes",
   );
+});
+
+// ── lists of outputs (flag 2) ───────────────────────────────────────
+
+/** A listing as a node answers it: byte rows, then a cursor row. */
+const listing: Output[] = [
+  ["x://a/1", bytes('{"i":1}')],
+  ["x://a/2", { kept: ["json", 2, null] }],
+  ["x://a/3", null],
+  ["x://a/4", new Uint8Array(0)],
+  ["x://a/?cursor", { next: "x://a/*?fn=ls&after=4" }],
+];
+
+/** The flag byte of each top-level slot in `buf`. */
+function flagsOf(buf: Uint8Array): number[] {
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const flags: number[] = [];
+  let off = 0;
+  while (off < buf.length) {
+    flags.push(buf[off]);
+    off += 3 + view.getUint16(off + 1, false);
+    off += 4 + view.getUint32(off, false);
+  }
+  return flags;
+}
+
+Deno.test("lists: without nestedLists, a listing goes out as JSON, as before", () => {
+  const outs: Output[] = [["x://a/*?fn=ls", listing]];
+  const buf = encodeOutputsFrame(outs);
+  assertEquals(flagsOf(buf), [0]);
+  const [[, rows]] = decodeOutputsFrame(buf);
+  assertEquals((rows as Output[])[0][1], {
+    ...[123, 34, 105, 34, 58, 49, 125],
+  });
+});
+
+Deno.test("lists: nestedLists round-trips a listing exactly, bytes intact", () => {
+  const outs: Output[] = [
+    ["x://a/0", bytes("point")],
+    ["x://a/*?fn=ls", listing],
+    ["x://a/miss", null],
+  ];
+  const buf = encodeOutputsFrame(outs, { nestedLists: true });
+  assertEquals(flagsOf(buf), [1, 2, 0]);
+  const got = decodeOutputsFrame(buf);
+  assertEquals(got, outs);
+  const rows = got[1][1] as Output[];
+  assertEquals(rows[0][1] instanceof Uint8Array, true);
+  assertEquals(rows[3][1] instanceof Uint8Array, true);
+});
+
+Deno.test("lists: rows decode as they would alone in a slot", () => {
+  const rows: Output[] = [
+    ["x://a/1", bytes("b")],
+    ["x://a/2", undefined],
+    ["x://a/3", () => {}],
+  ];
+  const buf = encodeOutputsFrame([["x://a/", rows]], { nestedLists: true });
+  assertEquals(decodeOutputsFrame(buf), [[
+    "x://a/",
+    [["x://a/1", bytes("b")], ["x://a/2", null], ["x://a/3", null]],
+  ]]);
+});
+
+Deno.test("lists: a listing without bytes keeps its wire bytes", () => {
+  const outs: Output[] = [[
+    "x://a/*?fn=ls",
+    [["x://a/1", { n: 1 }], ["x://a/?cursor", { next: null }]],
+  ]];
+  assertEquals(
+    encodeOutputsFrame(outs, { nestedLists: true }),
+    encodeOutputsFrame(outs),
+  );
+});
+
+Deno.test("lists: arrays that are not lists of outputs stay JSON", () => {
+  const b = bytes("x");
+  const notLists: unknown[] = [
+    [],
+    [b],
+    [["x://a"]],
+    [["x://a", b, "extra"]],
+    [["", b]],
+    [[1, b]],
+    [["x://a", b], "loose"],
+    // A sparse array: the hole is not a row.
+    // deno-lint-ignore no-sparse-arrays
+    [, ["x://a", b]],
+  ];
+  for (const payload of notLists) {
+    const buf = encodeOutputsFrame([["x://a/", payload]], {
+      nestedLists: true,
+    });
+    assertEquals(flagsOf(buf), [0]);
+  }
+});
+
+Deno.test("lists: bytes deeper than a row's payload stay JSON", () => {
+  const rows: Output[] = [
+    ["x://a/1", { data: bytes("x") }],
+    ["x://a/2", [["x://a/2/1", bytes("y")]]],
+  ];
+  const buf = encodeOutputsFrame([["x://a/", rows]], { nestedLists: true });
+  assertEquals(flagsOf(buf), [0]);
+  assertEquals(decodeOutputsFrame(buf), [[
+    "x://a/",
+    [
+      ["x://a/1", { data: { "0": 120 } }],
+      ["x://a/2", [["x://a/2/1", { "0": 121 }]]],
+    ],
+  ]]);
+});
+
+Deno.test("lists: a nested list inside a row stays JSON, its parent nests", () => {
+  const rows: Output[] = [
+    ["x://a/1", bytes("x")],
+    ["x://a/2", [["x://a/2/1", bytes("y")]]],
+  ];
+  const buf = encodeOutputsFrame([["x://a/", rows]], { nestedLists: true });
+  assertEquals(flagsOf(buf), [2]);
+  const [[, got]] = decodeOutputsFrame(buf);
+  assertEquals((got as Output[])[0][1], bytes("x"));
+  assertEquals((got as Output[])[1][1], [["x://a/2/1", { "0": 121 }]]);
+});
+
+Deno.test("lists: more rows than maxCount go out as JSON", () => {
+  const rows: Output[] = Array.from(
+    { length: 4 },
+    (_, i): Output => [`x://a/${i}`, new Uint8Array([i])],
+  );
+  const options = { maxCount: 3, nestedLists: true };
+  const buf = encodeOutputsFrame([["x://a/", rows]], options);
+  assertEquals(flagsOf(buf), [0]);
+  const [[, got]] = decodeOutputsFrame(buf, options);
+  assertEquals((got as Output[]).length, 4);
+});
+
+Deno.test("lists: a row URI over the u16 ceiling sends the list as JSON", () => {
+  const rows: Output[] = [["x://" + "a".repeat(0x10000), bytes("x")]];
+  const buf = encodeOutputsFrame([["x://a/", rows]], { nestedLists: true });
+  assertEquals(flagsOf(buf), [0]);
+});
+
+Deno.test("lists: encode enforces maxPayloadBytes on a nested frame", () => {
+  const rows: Output[] = [["x://a/1", new Uint8Array(100)]];
+  assertThrows(
+    () =>
+      encodeOutputsFrame([["x://a/", rows]], {
+        nestedLists: true,
+        maxPayloadBytes: 100,
+      }),
+    RangeError,
+    "maxPayloadBytes",
+  );
+});
+
+Deno.test("lists: decode enforces maxCount inside a nested frame", () => {
+  const rows: Output[] = Array.from(
+    { length: 4 },
+    (_, i): Output => [`x://a/${i}`, new Uint8Array([i])],
+  );
+  const buf = encodeOutputsFrame([["x://a/", rows]], { nestedLists: true });
+  assertThrows(
+    () => decodeOutputsFrame(buf, { maxCount: 3 }),
+    TypeError,
+    "maxCount",
+  );
+});
+
+Deno.test("lists: decode enforces maxPayloadBytes inside a nested frame", () => {
+  const rows: Output[] = [["x://a/1", new Uint8Array(100)]];
+  const buf = encodeOutputsFrame([["x://a/", rows]], { nestedLists: true });
+  // The nested frame is 100 + 14 bytes; only the row's own payload is over.
+  assertEquals(decodeOutputsFrame(buf, { maxPayloadBytes: 114 }).length, 1);
+  assertThrows(
+    () => decodeOutputsFrame(buf, { maxPayloadBytes: 99 }),
+    TypeError,
+    "maxPayloadBytes",
+  );
+});
+
+Deno.test("lists: decode rejects a list nested in a list", () => {
+  const inner = encodeOutputsFrame([["x://a/1", bytes("x")]]);
+  inner[0] = 2;
+  const buf = new Uint8Array(1 + 2 + 6 + 4 + inner.length);
+  const view = new DataView(buf.buffer);
+  buf[0] = 2;
+  view.setUint16(1, 6, false);
+  buf.set(bytes("x://a/"), 3);
+  view.setUint32(9, inner.length, false);
+  buf.set(inner, 13);
+  assertThrows(() => decodeOutputsFrame(buf), TypeError, "Invalid slot flag");
 });

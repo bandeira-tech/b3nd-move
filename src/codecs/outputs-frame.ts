@@ -12,6 +12,24 @@
  * fallback in `../grpc/proto/convert.ts`, just inlined per slot).
  * Bytes payloads round-trip without any JSON layer touching them.
  *
+ * `flag` is `2` for a list of outputs: a payload that is an array of
+ * `[uri, payload]` rows, at least one of which holds a `Uint8Array`.
+ * That is the shape a node answers a listing with (`?fn=ls`, finds,
+ * templates, searches): the rows, then a cursor row such as
+ * `[cursorUri, { next }]`. The slot's payload is a nested frame of the
+ * same grammar, so each row keeps its bytes (flag 1) or its JSON
+ * (flag 0). Without it, JSON turns every row's bytes into
+ * `{"0":123,"1":34,…}`: the wrong type, and five to seven times the size.
+ *
+ * Flag 2 goes out only when the encoder is told the reader understands
+ * it (`nestedLists`); readers built before it throw `Invalid slot flag`.
+ * The decoder always accepts it. Nesting stops at one level: rows inside
+ * a nested frame are flag 0 or 1 only, and a `Uint8Array` deeper than a
+ * row's own payload (inside an object, or a list inside a row) stays
+ * JSON, as before. The frame's unit is an `Output`, and a row is one;
+ * anything deeper is an arbitrary value, which needs a tagged value
+ * encoding rather than a slot kind.
+ *
  * URI length is a u16 (the same ceiling as `url-list.ts`); payload
  * length is a u32 (matching receive's `bytes-list` at `lenSize: 4`).
  *
@@ -26,11 +44,28 @@ import type { Output } from "@bandeira-tech/b3nd-core/types";
 const URI_MAX = 0xffff; // u16
 const PAYLOAD_MAX = 0xffffffff; // u32
 
+const FLAG_JSON = 0;
+const FLAG_BYTES = 1;
+const FLAG_LIST = 2;
+
 export interface OutputsFrameOptions {
-  /** Hard cap on slot count. Default `1024`. */
+  /**
+   * Hard cap on slot count. Default `1024`. A nested frame is capped on
+   * its own: a list with more rows than this goes out as JSON instead.
+   */
   maxCount?: number;
-  /** Hard cap on a single payload's byte length. Default `4 GiB - 1`. */
+  /**
+   * Hard cap on a single payload's byte length. Default `4 GiB - 1`.
+   * Applies to each row inside a nested frame and to the nested frame
+   * as a whole, which is its slot's payload.
+   */
   maxPayloadBytes?: number;
+  /**
+   * Encode only. Send lists of outputs that carry bytes as nested
+   * frames (flag 2). Default `false`: set it only when the reader has
+   * said it understands flag 2, since older decoders reject it.
+   */
+  nestedLists?: boolean;
 }
 
 const enc = new TextEncoder();
@@ -46,10 +81,24 @@ const dec = new TextDecoder("utf-8", { fatal: true });
  * `undefined` (not a string) for those, and `TextEncoder.encode(undefined)`
  * falls back to its `""` default, so encoding verbatim would emit a
  * zero-length JSON slot that `decodeOutputsFrame` cannot parse.
+ *
+ * With `nestedLists`, a list of outputs that carries bytes goes out as
+ * a nested frame. When the list does not fit one (more rows than
+ * `maxCount`, a row URI over the u16 ceiling) it goes out as JSON, as
+ * it would without the option, so asking for nesting never fails a
+ * read that would have succeeded.
  */
 export function encodeOutputsFrame(
   outputs: readonly Output[],
   options?: OutputsFrameOptions,
+): Uint8Array {
+  return encodeFrame(outputs, options, options?.nestedLists === true);
+}
+
+function encodeFrame(
+  outputs: readonly Output[],
+  options: OutputsFrameOptions | undefined,
+  lists: boolean,
 ): Uint8Array {
   const maxCount = options?.maxCount ?? 1024;
   const maxPayloadBytes = options?.maxPayloadBytes ?? PAYLOAD_MAX;
@@ -70,13 +119,18 @@ export function encodeOutputsFrame(
       throw new RangeError(`URI exceeds ${URI_MAX} bytes (length=${u.length})`);
     }
     let p: Uint8Array;
-    let flag: number;
+    let flag = FLAG_JSON;
+    const list = lists && isOutputListWithBytes(payload)
+      ? encodeList(payload, options)
+      : null;
     if (payload instanceof Uint8Array) {
       p = payload;
-      flag = 1;
+      flag = FLAG_BYTES;
+    } else if (list) {
+      p = list;
+      flag = FLAG_LIST;
     } else {
       p = enc.encode(JSON.stringify(payload) ?? "null");
-      flag = 0;
     }
     if (p.length > maxPayloadBytes) {
       throw new RangeError(
@@ -108,6 +162,46 @@ export function encodeOutputsFrame(
 }
 
 /**
+ * The rows as a nested frame, or `null` when they do not fit one (too
+ * many rows, a URI or payload over its ceiling). The caller then sends
+ * the list as JSON, as it would have without nesting.
+ */
+function encodeList(
+  rows: readonly Output[],
+  options: OutputsFrameOptions | undefined,
+): Uint8Array | null {
+  try {
+    return encodeFrame(rows, options, false);
+  } catch (e) {
+    if (e instanceof RangeError) return null;
+    throw e;
+  }
+}
+
+/**
+ * True when `payload` is an array whose every element is a
+ * `[uri, payload]` pair with a non-empty string URI, and at least one
+ * row's payload is a `Uint8Array`. Lists without bytes stay JSON, so
+ * their wire bytes do not change. Indexed loop, not `every`: `every`
+ * skips holes in a sparse array, and a hole is not a row.
+ */
+function isOutputListWithBytes(payload: unknown): payload is Output[] {
+  if (!Array.isArray(payload)) return false;
+  let bytes = false;
+  for (let i = 0; i < payload.length; i++) {
+    const row = payload[i];
+    if (
+      !Array.isArray(row) || row.length !== 2 ||
+      typeof row[0] !== "string" || row[0].length === 0
+    ) {
+      return false;
+    }
+    if (row[1] instanceof Uint8Array) bytes = true;
+  }
+  return bytes;
+}
+
+/**
  * Decode an outputs-frame buffer into `Output[]`. Raw-bytes payloads
  * are returned as subarray views into `buf` — no copies. JSON-fallback
  * slots are `JSON.parse`d. Throws on truncation, bad UTF-8 / JSON, or
@@ -117,10 +211,22 @@ export function encodeOutputsFrame(
  * No `JSON.stringify` output is ever empty, so the length is unambiguous;
  * encoders predating the `undefined` normalization above emit that shape
  * for an absent payload.
+ *
+ * A flag-2 slot decodes to the array of rows it was encoded from, each
+ * row a `[uri, payload]` pair decoded by the same rules. `maxCount` and
+ * `maxPayloadBytes` apply inside it too.
  */
 export function decodeOutputsFrame(
   buf: Uint8Array,
   options?: OutputsFrameOptions,
+): Output[] {
+  return decodeFrame(buf, options, true);
+}
+
+function decodeFrame(
+  buf: Uint8Array,
+  options: OutputsFrameOptions | undefined,
+  lists: boolean,
 ): Output[] {
   const maxCount = options?.maxCount ?? 1024;
   const maxPayloadBytes = options?.maxPayloadBytes ?? PAYLOAD_MAX;
@@ -131,7 +237,10 @@ export function decodeOutputsFrame(
     if (off + 1 > buf.length) throw new TypeError("Truncated slot flag");
     const flag = buf[off];
     off += 1;
-    if (flag !== 0 && flag !== 1) {
+    if (
+      flag !== FLAG_JSON && flag !== FLAG_BYTES &&
+      !(flag === FLAG_LIST && lists)
+    ) {
       throw new TypeError(`Invalid slot flag: ${flag}`);
     }
     if (off + 2 > buf.length) throw new TypeError("Truncated URI length");
@@ -160,8 +269,10 @@ export function decodeOutputsFrame(
     const payloadBytes = buf.subarray(off, off + payloadLen);
     off += payloadLen;
     let payload: unknown;
-    if (flag === 1) {
+    if (flag === FLAG_BYTES) {
       payload = payloadBytes;
+    } else if (flag === FLAG_LIST) {
+      payload = decodeFrame(payloadBytes, options, false);
     } else if (payloadLen === 0) {
       payload = null;
     } else {
