@@ -390,16 +390,38 @@ Deno.test("lists: a nested list inside a row stays JSON, its parent nests", () =
   assertEquals((got as Output[])[1][1], [["x://a/2/1", { "0": 121 }]]);
 });
 
-Deno.test("lists: more rows than maxCount go out as JSON", () => {
+Deno.test("lists: more rows than maxCount still nest", () => {
   const rows: Output[] = Array.from(
     { length: 4 },
     (_, i): Output => [`x://a/${i}`, new Uint8Array([i])],
   );
   const options = { maxCount: 3, nestedLists: true };
   const buf = encodeOutputsFrame([["x://a/", rows]], options);
-  assertEquals(flagsOf(buf), [0]);
-  const [[, got]] = decodeOutputsFrame(buf, options);
-  assertEquals((got as Output[]).length, 4);
+  assertEquals(flagsOf(buf), [2]);
+  assertEquals(decodeOutputsFrame(buf, options), [["x://a/", rows]]);
+});
+
+Deno.test("lists: maxCount still caps top-level slots", () => {
+  const outs: Output[] = Array.from(
+    { length: 4 },
+    (_, i): Output => [`x://a/${i}`, [[`x://a/${i}/r`, bytes("x")]]],
+  );
+  const options = { maxCount: 3, nestedLists: true };
+  assertThrows(() => encodeOutputsFrame(outs, options), RangeError, "maxCount");
+  const buf = encodeOutputsFrame(outs, { nestedLists: true });
+  assertThrows(() => decodeOutputsFrame(buf, options), TypeError, "maxCount");
+});
+
+Deno.test("lists: past the default maxCount, rows still nest", () => {
+  for (const length of [1023, 1024, 1025, 5000]) {
+    const rows: Output[] = Array.from(
+      { length },
+      (_, i): Output => [`x://a/${i}`, i % 2 ? { i } : bytes(`r${i}`)],
+    );
+    const buf = encodeOutputsFrame([["x://a/", rows]], { nestedLists: true });
+    assertEquals(flagsOf(buf), [2], `${length} rows`);
+    assertEquals(decodeOutputsFrame(buf), [["x://a/", rows]]);
+  }
 });
 
 Deno.test("lists: a row URI over the u16 ceiling sends the list as JSON", () => {
@@ -421,17 +443,13 @@ Deno.test("lists: encode enforces maxPayloadBytes on a nested frame", () => {
   );
 });
 
-Deno.test("lists: decode enforces maxCount inside a nested frame", () => {
+Deno.test("lists: decode does not count a nested frame's rows", () => {
   const rows: Output[] = Array.from(
     { length: 4 },
     (_, i): Output => [`x://a/${i}`, new Uint8Array([i])],
   );
   const buf = encodeOutputsFrame([["x://a/", rows]], { nestedLists: true });
-  assertThrows(
-    () => decodeOutputsFrame(buf, { maxCount: 3 }),
-    TypeError,
-    "maxCount",
-  );
+  assertEquals(decodeOutputsFrame(buf, { maxCount: 3 }), [["x://a/", rows]]);
 });
 
 Deno.test("lists: decode enforces maxPayloadBytes inside a nested frame", () => {

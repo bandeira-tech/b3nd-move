@@ -23,7 +23,10 @@
  *
  * Flag 2 goes out only when the encoder is told the reader understands
  * it (`nestedLists`); readers built before it throw `Invalid slot flag`.
- * The decoder always accepts it. Nesting stops at one level: rows inside
+ * The decoder always accepts it. A nested frame holds any number of rows:
+ * `maxCount` caps the slots of a frame (one per URL read), not the rows
+ * of one slot, which are bounded by that slot's `maxPayloadBytes` as the
+ * JSON list they replace is. Nesting stops at one level: rows inside
  * a nested frame are flag 0 or 1 only, and a `Uint8Array` deeper than a
  * row's own payload (inside an object, or a list inside a row) stays
  * JSON, as before. The frame's unit is an `Output`, and a row is one;
@@ -50,8 +53,10 @@ const FLAG_LIST = 2;
 
 export interface OutputsFrameOptions {
   /**
-   * Hard cap on slot count. Default `1024`. A nested frame is capped on
-   * its own: a list with more rows than this goes out as JSON instead.
+   * Hard cap on top-level slot count. Default `1024`. Rows inside a nested
+   * frame do not count: they are one slot's payload, bounded by
+   * `maxPayloadBytes` like the JSON list they replace, so an unpaged
+   * listing of any length nests.
    */
   maxCount?: number;
   /**
@@ -83,24 +88,29 @@ const dec = new TextDecoder("utf-8", { fatal: true });
  * zero-length JSON slot that `decodeOutputsFrame` cannot parse.
  *
  * With `nestedLists`, a list of outputs that carries bytes goes out as
- * a nested frame. When the list does not fit one (more rows than
- * `maxCount`, a row URI over the u16 ceiling) it goes out as JSON, as
- * it would without the option, so asking for nesting never fails a
- * read that would have succeeded.
+ * a nested frame, whatever its row count. When the list does not fit one
+ * (a row URI over the u16 ceiling, a row over `maxPayloadBytes`) it goes
+ * out as JSON, as it would without the option, so asking for nesting
+ * never fails a read that would have succeeded.
  */
 export function encodeOutputsFrame(
   outputs: readonly Output[],
   options?: OutputsFrameOptions,
 ): Uint8Array {
-  return encodeFrame(outputs, options, options?.nestedLists === true);
+  return encodeFrame(
+    outputs,
+    options,
+    options?.nestedLists === true,
+    options?.maxCount ?? 1024,
+  );
 }
 
 function encodeFrame(
   outputs: readonly Output[],
   options: OutputsFrameOptions | undefined,
   lists: boolean,
+  maxCount: number,
 ): Uint8Array {
-  const maxCount = options?.maxCount ?? 1024;
   const maxPayloadBytes = options?.maxPayloadBytes ?? PAYLOAD_MAX;
   if (outputs.length > maxCount) {
     throw new RangeError(`outputs exceeds maxCount=${maxCount}`);
@@ -162,16 +172,16 @@ function encodeFrame(
 }
 
 /**
- * The rows as a nested frame, or `null` when they do not fit one (too
- * many rows, a URI or payload over its ceiling). The caller then sends
- * the list as JSON, as it would have without nesting.
+ * The rows as a nested frame, or `null` when they do not fit one (a URI
+ * or payload over its ceiling). The caller then sends the list as JSON,
+ * as it would have without nesting. The row count is not capped.
  */
 function encodeList(
   rows: readonly Output[],
   options: OutputsFrameOptions | undefined,
 ): Uint8Array | null {
   try {
-    return encodeFrame(rows, options, false);
+    return encodeFrame(rows, options, false, Infinity);
   } catch (e) {
     if (e instanceof RangeError) return null;
     throw e;
@@ -216,22 +226,23 @@ export function isOutputListWithBytes(
  * for an absent payload.
  *
  * A flag-2 slot decodes to the array of rows it was encoded from, each
- * row a `[uri, payload]` pair decoded by the same rules. `maxCount` and
- * `maxPayloadBytes` apply inside it too.
+ * row a `[uri, payload]` pair decoded by the same rules.
+ * `maxPayloadBytes` applies to the nested frame and to each row inside
+ * it; `maxCount` caps top-level slots only, not a nested frame's rows.
  */
 export function decodeOutputsFrame(
   buf: Uint8Array,
   options?: OutputsFrameOptions,
 ): Output[] {
-  return decodeFrame(buf, options, true);
+  return decodeFrame(buf, options, true, options?.maxCount ?? 1024);
 }
 
 function decodeFrame(
   buf: Uint8Array,
   options: OutputsFrameOptions | undefined,
   lists: boolean,
+  maxCount: number,
 ): Output[] {
-  const maxCount = options?.maxCount ?? 1024;
   const maxPayloadBytes = options?.maxPayloadBytes ?? PAYLOAD_MAX;
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const out: Output[] = [];
@@ -275,7 +286,7 @@ function decodeFrame(
     if (flag === FLAG_BYTES) {
       payload = payloadBytes;
     } else if (flag === FLAG_LIST) {
-      payload = decodeFrame(payloadBytes, options, false);
+      payload = decodeFrame(payloadBytes, options, false, Infinity);
     } else if (payloadLen === 0) {
       payload = null;
     } else {
