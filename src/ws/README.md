@@ -58,6 +58,18 @@ binary encoding. This matches the behavior of prior b3nd-move releases. Use
 `wsJsonEnvelopeBase64` when byte-faithful round-trip is required; the client
 decodes the base64 back to `Uint8Array` automatically.
 
+A listing (`?fn=ls`, finds, templates, searches) comes back as one `Output`
+whose payload is a list of rows, `[[uri, payload], …, [cursorUri, { next }]]`.
+The slot-level `$bytes` tag does not reach the rows, so their bytes would cross
+as `{"0":n,…}` under either codec. With `wsJsonEnvelopeBase64`,
+`WebSocketClient` adds `accept: "application/json; outputs-frame=2"` to the read
+envelope (beside `payload`; servers built before it ignore the field), and the
+server answers a list of outputs holding bytes as
+`{ "$rows": [[uri, payload], …] }`, each row's bytes tagged `$bytes`. The client
+reads `$rows` back only when it asked. Without the ask the frame is the same,
+byte for byte, as before. Which lists nest, and how deep (one level), is HTTP's
+flag 2 rule. `wsJsonEnvelope` stays as it was.
+
 Both codecs accept a `scheduler` option for fan-out control — see
 [`../codecs/scheduler.ts`](../codecs/scheduler.ts) for the `Scheduler` contract.
 

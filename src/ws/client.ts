@@ -56,6 +56,11 @@ export interface WebSocketRequest {
   id: string;
   type: "receive" | "read" | "observe" | "observe-cancel" | "status";
   payload: unknown;
+  /**
+   * Response shapes the client decodes beyond today's, as a media range
+   * (`WsBatchCodec.accept`). Sent on `read` only when the codec sets it.
+   */
+  accept?: string;
 }
 
 /** WebSocket response envelope returned to `WebSocketClient`. */
@@ -294,11 +299,13 @@ export class WebSocketClient implements ProtocolInterfaceNode {
   private async sendRequest<T>(
     type: WebSocketRequest["type"],
     payload: unknown,
+    accept?: string,
   ): Promise<T> {
     await this.ensureConnected();
 
     const id = crypto.randomUUID();
     const envelope: Record<string, unknown> = { id, type, payload };
+    if (accept) envelope.accept = accept;
     if (this.preSend) await this.preSend(envelope);
 
     return new Promise<T>((resolve, reject) => {
@@ -366,12 +373,15 @@ export class WebSocketClient implements ProtocolInterfaceNode {
   async read<T = unknown>(urls: string[]): Promise<Output<T>[]> {
     if (urls.length === 0) return [];
     const payload = this.codec.encodeReadRequest(urls);
-    const data = await this.sendRequest<unknown>("read", payload);
+    // The codec may ask for a richer response shape it can decode; a
+    // server that does not know the ask answers as before.
+    const accept = this.codec.accept;
+    const data = await this.sendRequest<unknown>("read", payload, accept);
     // Payloads pass through as JSON-parsed values. Content semantics
     // (miss representation, binary encoding, etc.) are the caller's
     // concern — opt in via content codecs like
     // `@bandeira-tech/b3nd-canon/binary` if you need them.
-    return this.codec.decodeReadResponse(data) as Output<T>[];
+    return this.codec.decodeReadResponse(data, { accept }) as Output<T>[];
   }
 
   async *observe(

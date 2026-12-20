@@ -72,6 +72,8 @@ export interface WsContext {
   id: string;
   /** Raw `payload` field from the inbound envelope; route owns its shape. */
   payload: unknown;
+  /** The inbound envelope's `accept`, when it is a string. */
+  accept?: string;
   /**
    * Per-frame abort. The observe route registers this in the
    * socket-level `observes` map (via a closure passed to its factory)
@@ -139,6 +141,7 @@ export async function* dispatchWs(
       id: frame.id,
       payload: frame.payload,
       abort,
+      ...(typeof frame.accept === "string" ? { accept: frame.accept } : {}),
     };
     try {
       const args = await r.decode(ctx);

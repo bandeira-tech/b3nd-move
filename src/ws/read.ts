@@ -26,10 +26,11 @@ export function readRoute(codec: WsBatchCodec): WsRoute {
       return [urls] as const;
     },
     action: readAction,
-    encode: async (outputs, { id, abort }) => {
+    encode: async (outputs, { id, abort, accept }) => {
       const data = await codec.encodeRead(outputs as Output[], {
         id,
         signal: abort.signal,
+        accept,
       });
       return { id, success: true, data };
     },

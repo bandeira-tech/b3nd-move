@@ -26,6 +26,18 @@ import type { Output, ReceiveResult } from "@bandeira-tech/b3nd-core/types";
 export interface WsEncodeCtx {
   id: string;
   signal: AbortSignal;
+  /**
+   * The inbound envelope's `accept`, when it carries one: the response
+   * shapes the client says it decodes. `encodeRead` answers as before
+   * without it.
+   */
+  accept?: string;
+}
+
+/** Decode-time context handed to `decodeReadResponse`. */
+export interface WsDecodeCtx {
+  /** The `accept` the client sent with the read, if any. */
+  accept?: string;
 }
 
 export interface WsBatchCodec {
@@ -40,12 +52,24 @@ export interface WsBatchCodec {
   decodeRead(payload: unknown): string[];
   /** Server: decode the inbound `receive` payload into `Output[]`. */
   decodeReceive(payload: unknown): Output[];
-  /** Client: parse a successful read response's `data` field into `Output[]`. */
-  decodeReadResponse(data: unknown): Output[];
+  /**
+   * Client: parse a successful read response's `data` field into
+   * `Output[]`. `ctx.accept` is what the client asked for, so a codec
+   * reads a richer shape back only when it asked for one.
+   */
+  decodeReadResponse(data: unknown, ctx?: WsDecodeCtx): Output[];
   /** Client: parse a successful receive response's `data` field into `ReceiveResult[]`. */
   decodeReceiveResponse(data: unknown): ReceiveResult[];
   /** Client: shape the outbound `read` request payload (e.g., `{ urls }`). */
   encodeReadRequest(urls: string[]): unknown;
   /** Client: shape the outbound `receive` request payload. */
   encodeReceiveRequest(outputs: Output[]): unknown;
+  /**
+   * Client: the `accept` field read envelopes carry, beside `payload`. A
+   * codec sets it to ask for a response shape it decodes but older
+   * readers do not; its `encodeRead` reads it back from `ctx.accept` and
+   * answers as before without it. Servers built before the field ignore
+   * it. Mirrors `HttpBatchCodec.accept`, which rides in HTTP `Accept`.
+   */
+  accept?: string;
 }

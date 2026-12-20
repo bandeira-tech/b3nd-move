@@ -15,6 +15,15 @@
  *   that `JSON.stringify(uint8Array)` produces. Stream payloads are
  *   materialized first, then tagged.
  *
+ * **Nested lists (read)**: a listing's payload is a list of `[uri, payload]`
+ *   rows, whose bytes the slot-level tag does not reach. When the read
+ *   envelope carries `accept: "application/json; outputs-frame=2"` (which
+ *   `WebSocketClient` sends for this codec), a list of outputs holding bytes
+ *   goes out as `{ "$rows": [[uri, payload], …] }`, each row's own bytes
+ *   tagged `$bytes`. Same rule and depth as HTTP's flag 2; see
+ *   `../nested-lists.ts`. Without the ask the frame is today's, and servers
+ *   built before the field ignore it.
+ *
  * **All other shapes**: identical to `wsJsonEnvelope`.
  *
  * ## Codec coverage
@@ -35,7 +44,18 @@ import type { WsBatchCodec } from "../../ws/codec.ts";
 import { validateOutputs, validateUrls } from "../../actions/validate.ts";
 import { defaultScheduler, type Scheduler } from "../scheduler.ts";
 import { materializeStreams } from "../materialize.ts";
-import { base64FromBytes, bytesFromBase64 } from "../base64.ts";
+import {
+  acceptsNestedListsIn,
+  nestedListsMediaType,
+  tagPayload,
+  untagPayload,
+} from "../nested-lists.ts";
+
+/** WS frames are JSON text; the ask names that media type. */
+const MEDIA_TYPE = "application/json";
+
+/** The read envelope's `accept`: "I decode `$rows`". */
+const ACCEPT = nestedListsMediaType(MEDIA_TYPE);
 
 export interface WsJsonEnvelopeBase64Options {
   /** Fan-out scheduler for per-slot stream materialization. Defaults to `Promise.all`. */
@@ -60,15 +80,22 @@ export function wsJsonEnvelopeBase64(
   const scheduler = opts.scheduler ?? defaultScheduler;
 
   return {
+    accept: ACCEPT,
+
     /**
      * Server: materialize any `ReadableStream<Uint8Array>` slot payloads
      * to concrete `Uint8Array` values, then tag each `Uint8Array` as
      * `{ "$bytes": "<base64>" }` so the WS service's `JSON.stringify` does
-     * not produce the lossy `{0:n,…}` numeric-index shape.
+     * not produce the lossy `{0:n,…}` numeric-index shape. When the read
+     * envelope asked (`ctx.accept`), a listing carrying bytes goes out as
+     * `{ "$rows": … }` with its rows' bytes tagged too.
      */
     async encodeRead(outputs, ctx): Promise<Output[]> {
       const concrete = await materializeStreams(outputs, scheduler, ctx.signal);
-      return concrete.map(([uri, payload]) => [uri, tagBytesPayload(payload)]);
+      const nestedLists = acceptsNestedListsIn(ctx.accept, MEDIA_TYPE);
+      return concrete.map((
+        [uri, payload],
+      ) => [uri, tagPayload(payload, { nestedLists })]);
     },
 
     /**
@@ -102,11 +129,16 @@ export function wsJsonEnvelopeBase64(
 
     /**
      * Client: walk the parsed `data` field and reverse any `{ "$bytes" }`
-     * tagged object back to a `Uint8Array`. Non-tagged values pass through.
+     * tagged object back to a `Uint8Array`. A `{ "$rows" }` list is read
+     * back only when the read asked for it (`ctx.accept`), so a client that
+     * did not ask decodes exactly as before. Non-tagged values pass through.
      */
-    decodeReadResponse(data): Output[] {
+    decodeReadResponse(data, ctx): Output[] {
+      const nestedLists = acceptsNestedListsIn(ctx?.accept, MEDIA_TYPE);
       const outputs = data as Output[];
-      return outputs.map(([uri, payload]) => [uri, untagBytesPayload(payload)]);
+      return outputs.map((
+        [uri, payload],
+      ) => [uri, untagPayload(payload, { nestedLists })]);
     },
 
     /**
@@ -132,39 +164,4 @@ export function wsJsonEnvelopeBase64(
       return outputs;
     },
   };
-}
-
-// ---------------------------------------------------------------------------
-// Byte-tagging helpers
-// ---------------------------------------------------------------------------
-
-/**
- * If `payload` is a `Uint8Array`, wraps it as `{ "$bytes": "<base64>" }`.
- * All other values pass through unchanged.
- */
-function tagBytesPayload(payload: unknown): unknown {
-  if (payload instanceof Uint8Array) {
-    return { "$bytes": base64FromBytes(payload) };
-  }
-  return payload;
-}
-
-/**
- * If `payload` is a single-key object `{ "$bytes": string }`, decodes the
- * base64 string back to a `Uint8Array`. All other values pass through.
- *
- * The single-key check ensures objects that happen to have a `$bytes` field
- * alongside other fields are not silently coerced.
- */
-function untagBytesPayload(payload: unknown): unknown {
-  if (
-    payload !== null &&
-    typeof payload === "object" &&
-    !Array.isArray(payload) &&
-    Object.keys(payload as object).length === 1 &&
-    typeof (payload as Record<string, unknown>)["$bytes"] === "string"
-  ) {
-    return bytesFromBase64((payload as { "$bytes": string })["$bytes"]);
-  }
-  return payload;
 }
