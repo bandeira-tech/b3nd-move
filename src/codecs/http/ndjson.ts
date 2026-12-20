@@ -10,6 +10,16 @@
  *     tagged as `{ "$bytes": "<base64>" }` before JSON.stringify so the
  *     lossy `{0:n,…}` numeric-index shape never appears on the wire; the
  *     decode side reverses the tag back to `Uint8Array`.
+ *   - **nested lists:** a listing's payload is a list of `[uri, payload]`
+ *     rows; JSON would turn each row's bytes into `{"0":123,…}`. When the
+ *     read request carries `Accept: application/x-ndjson; outputs-frame=2`
+ *     (which `HttpClient` sends for this codec), a list of outputs that
+ *     holds bytes goes out as `{ "$rows": [[uri, payload], …] }` with each
+ *     row's own bytes tagged `$bytes`, and the response's `Content-Type`
+ *     carries the same `outputs-frame=2` parameter. The client reads
+ *     `$rows` back only under that `Content-Type`. Without the ask the
+ *     response is byte for byte what it was. Same rule and depth as
+ *     `httpOutputsFrame`'s flag 2; see `../nested-lists.ts`.
  *   - **receive body:** same NDJSON format — one `{ uri, payload }` object
  *     per line.
  *
@@ -31,7 +41,18 @@ import type { Output } from "@bandeira-tech/b3nd-core/types";
 import type { HttpBatchCodec } from "../../http/codec.ts";
 import { defaultScheduler, type Scheduler } from "../scheduler.ts";
 import { materializeStreams } from "../materialize.ts";
-import { base64FromBytes, bytesFromBase64 } from "../base64.ts";
+import {
+  acceptsNestedListsIn,
+  nestedListsMediaType,
+  type TagOptions,
+  tagPayload,
+  untagPayload,
+} from "../nested-lists.ts";
+
+const MEDIA_TYPE = "application/x-ndjson";
+
+/** The ask, and the `Content-Type` of an answer that honours it. */
+const NESTED = nestedListsMediaType(MEDIA_TYPE);
 
 export interface HttpNdjsonOptions {
   /** Fan-out scheduler for per-slot stream materialization. Defaults to `Promise.all`. */
@@ -41,77 +62,59 @@ export interface HttpNdjsonOptions {
 export function httpNdjson(opts: HttpNdjsonOptions = {}): HttpBatchCodec {
   const scheduler = opts.scheduler ?? defaultScheduler;
   return {
+    accept: NESTED,
     async encode(outputs, ctx): Promise<Response> {
       const concrete = await materializeStreams(outputs, scheduler, ctx.signal);
+      const nestedLists = acceptsNestedListsIn(
+        ctx.req.headers.get("Accept"),
+        MEDIA_TYPE,
+      );
       const enc = new TextEncoder();
       const lines = concrete
         .map(([uri, payload]) =>
-          JSON.stringify({ uri, payload: shapeForNdjson(payload) }) + "\n"
+          JSON.stringify({
+            uri,
+            payload: tagPayload(payload, { nestedLists }),
+          }) +
+          "\n"
         )
         .join("");
       return new Response(enc.encode(lines) as unknown as BodyInit, {
         status: 200,
-        headers: { "Content-Type": "application/x-ndjson" },
+        headers: { "Content-Type": nestedLists ? NESTED : MEDIA_TYPE },
       });
     },
 
     async decode(req): Promise<Output[]> {
       const text = await req.text();
-      return parseNdjson(text);
+      return parseNdjson(text, { nestedLists: false });
     },
 
     async decodeReadResponse(res): Promise<Output[]> {
+      // `$rows` is read back only when the server says it spelled lists
+      // that way, so a genuine `{ "$rows": … }` payload from a server
+      // that did not stays what it was.
+      const nestedLists = acceptsNestedListsIn(
+        res.headers.get("Content-Type"),
+        MEDIA_TYPE,
+      );
       const text = await res.text();
-      return parseNdjson(text);
+      return parseNdjson(text, { nestedLists });
     },
   };
-}
-
-// ---------------------------------------------------------------------------
-// Payload shaping helpers
-// ---------------------------------------------------------------------------
-
-/**
- * Shapes a payload for NDJSON serialization. `Uint8Array` is tagged as
- * `{ "$bytes": "<base64>" }` to survive JSON round-trip byte-faithfully.
- * Everything else passes through unchanged.
- */
-function shapeForNdjson(payload: unknown): unknown {
-  if (payload instanceof Uint8Array) {
-    return { "$bytes": base64FromBytes(payload) };
-  }
-  return payload;
-}
-
-/**
- * Reverses the `$bytes` tag back to `Uint8Array`. A tagged object is
- * distinguished by having exactly one key, `$bytes`, whose value is a
- * string. All other values pass through unchanged.
- */
-function reshapeFromNdjson(payload: unknown): unknown {
-  if (
-    payload !== null &&
-    typeof payload === "object" &&
-    !Array.isArray(payload) &&
-    Object.keys(payload as object).length === 1 &&
-    typeof (payload as Record<string, unknown>)["$bytes"] === "string"
-  ) {
-    return bytesFromBase64((payload as { "$bytes": string })["$bytes"]);
-  }
-  return payload;
 }
 
 // ---------------------------------------------------------------------------
 // NDJSON parse
 // ---------------------------------------------------------------------------
 
-function parseNdjson(text: string): Output[] {
+function parseNdjson(text: string, opts: TagOptions): Output[] {
   const out: Output[] = [];
   for (const line of text.split("\n")) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     const obj = JSON.parse(trimmed) as { uri: string; payload: unknown };
-    out.push([obj.uri, reshapeFromNdjson(obj.payload)]);
+    out.push([obj.uri, untagPayload(obj.payload, opts)]);
   }
   return out;
 }

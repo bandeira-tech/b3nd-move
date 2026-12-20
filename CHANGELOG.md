@@ -27,6 +27,17 @@ and this project adheres to
   what it was, and a new client reading an older server gets the old JSON rows.
   `Accept` is CORS-safelisted, so `withCors` needs no change. Custom codecs can
   ask the same way through the new optional `HttpBatchCodec.accept`.
+- **A listing read over NDJSON keeps its rows' bytes.** `httpNdjson` tagged a
+  slot's own bytes as `{"$bytes": "<base64>"}`, but a listing's rows went
+  through `JSON.stringify` as `{"0":123,…}`. A read carrying
+  `Accept: application/x-ndjson; outputs-frame=2`, which `HttpClient` now sends
+  for `httpNdjson`, gets a list of outputs that holds bytes as
+  `{"$rows": [[uri, payload], …]}`, each row's bytes tagged `$bytes`, under
+  `Content-Type: application/x-ndjson; outputs-frame=2`. The client reads
+  `$rows` back only under that `Content-Type`, so a `{"$rows": …}` JSON payload
+  from a server that did not nest stays JSON. Which lists nest, and how deep, is
+  HTTP's flag 2 rule, now shared in `codecs/nested-lists.ts`. Without the ask
+  the body is the same, byte for byte, as before.
 
 ## [0.21.0] — 2026-07-31
 

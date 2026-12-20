@@ -129,6 +129,14 @@ Two codecs ship in the catalog (`@bandeira-tech/b3nd-move/codecs/http`):
 | `httpOutputsFrame` | length-framed binary (`flag=1` for bytes) | default — byte-faithful, efficient          |
 | `httpNdjson`       | NDJSON (one JSON line per slot)           | streaming-friendly responses, debug tooling |
 
+`httpNdjson` keeps a listing's bytes the same way, in JSON: a client that sends
+`Accept: application/x-ndjson; outputs-frame=2` (`HttpClient` does for this
+codec) gets a list of outputs carrying bytes as
+`{ "$rows": [[uri, payload], …] }` with each row's bytes tagged `$bytes`, under
+a `Content-Type` with the same parameter. The client reads `$rows` back only
+under that `Content-Type`. Without the ask the body is the same, byte for byte,
+as before.
+
 For fan-out control (concurrency, byte budget, backpressure) both codecs accept
 a `scheduler` option — see [`../codecs/scheduler.ts`](../codecs/scheduler.ts)
 for the `Scheduler` contract. Pass `httpOutputsFrame({ scheduler })` to inject
