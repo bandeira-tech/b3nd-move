@@ -44,6 +44,12 @@ export interface GrpcEncodeCtx {
    * stream pumping at chunk boundaries.
    */
   signal: AbortSignal;
+  /**
+   * The original request, when the route has one. `encodeRead` reads the
+   * ask for nested lists from its `Accept` header; without it, or without
+   * the ask, the response is today's.
+   */
+  req?: Request;
 }
 
 /**
@@ -126,4 +132,12 @@ export interface GrpcBatchCodec {
    * to the server.
    */
   encodeReceiveRequest(outputs: Output[]): ReceiveRequest;
+
+  /**
+   * Client: the `Accept` header Read requests carry. A codec sets it to
+   * ask for a response shape it decodes but older readers do not; its
+   * `encodeRead` reads it back from `ctx.req` and answers as before
+   * without it. Mirrors `HttpBatchCodec.accept`.
+   */
+  accept?: string;
 }

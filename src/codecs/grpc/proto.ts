@@ -33,6 +33,7 @@ import type { GrpcBatchCodec, GrpcEncodeCtx } from "../../grpc/http/codec.ts";
 import {
   outputFromProto,
   outputToProto,
+  outputToProtoNested,
   receiveResultFromProto,
   receiveResultToProto,
 } from "../../grpc/proto/convert.ts";
@@ -50,6 +51,23 @@ import type {
 } from "../../grpc/proto/gen/b3nd_pb.ts";
 import { materializeStreams } from "../materialize.ts";
 import { defaultScheduler, type Scheduler } from "../scheduler.ts";
+import { acceptsNestedListsIn, nestedListsMediaType } from "../nested-lists.ts";
+import { detectEncoding } from "../../grpc/http/router.ts";
+
+/** The Content-Type each encoding answers in (`../../grpc/http/wire.ts`). */
+const MEDIA_TYPE = {
+  binary: "application/proto",
+  json: "application/json",
+} as const;
+
+/**
+ * The Read request's `Accept`: "I decode `rows` in either encoding".
+ * Both ranges go out because the codec does not know which encoding the
+ * client picked; the server matches the one it answers in.
+ */
+const ACCEPT = [MEDIA_TYPE.binary, MEDIA_TYPE.json]
+  .map(nestedListsMediaType)
+  .join(", ");
 
 export interface GrpcProtoOptions {
   /** Fan-out scheduler for per-slot stream materialization. Defaults to `Promise.all`. */
@@ -67,18 +85,31 @@ export function grpcProto(opts: GrpcProtoOptions = {}): GrpcBatchCodec {
   const scheduler = opts.scheduler ?? defaultScheduler;
 
   return {
+    accept: ACCEPT,
+
     /**
      * Server: materialize any `ReadableStream<Uint8Array>` slot payloads to
      * concrete `Uint8Array` values BEFORE calling `outputToProto`. This is the
      * M3 fix: `outputToProto`'s `JSON.stringify` path never sees a stream.
+     *
+     * When `ctx.req` asks for nested lists in the encoding it answers in,
+     * a listing that carries bytes goes out as `rows`
+     * (`outputToProtoNested`). Without the ask the message is today's.
      */
     async encodeRead(
       outputs: Output[],
       ctx: GrpcEncodeCtx,
     ): Promise<ReadResponse> {
       const concrete = await materializeStreams(outputs, scheduler, ctx.signal);
+      const nestedLists = ctx.req !== undefined &&
+        acceptsNestedListsIn(
+          ctx.req.headers.get("Accept"),
+          MEDIA_TYPE[detectEncoding(ctx.req)],
+        );
       return create(ReadResponseSchema, {
-        results: concrete.map(outputToProto),
+        results: concrete.map((out) =>
+          nestedLists ? outputToProtoNested(out) : outputToProto(out)
+        ),
       });
     },
 

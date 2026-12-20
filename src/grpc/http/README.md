@@ -64,6 +64,18 @@ previously passed `ReadableStream` slots to `outputToProto`, which produced
 `JSON.stringify(stream) === "{}"`. The codec materializes streams before
 encoding so each slot is a concrete `Uint8Array`.
 
+A listing (`?fn=ls`, finds, templates, searches) comes back as one `Output`
+whose payload is a list of rows, `[[uri, payload], …, [cursorUri, { next }]]`.
+As a JSON payload its rows' bytes would cross as `{"0":123,…}`.
+`OutputProto.rows` carries such a list as one `OutputProto` per row, so each row
+keeps its bytes (raw in `application/proto`, base64 in `application/json`).
+Clients built before `rows` read it wrong (binary) or reject it (JSON), so the
+server sets it only on a `Read` whose `Accept` carries `outputs-frame=2` for the
+encoding it answers in; `GrpcHttpClient` sends
+`Accept: application/proto; outputs-frame=2, application/json; outputs-frame=2`
+for `grpcProto`. Without the ask the message is the same, byte for byte, as
+before. Which lists nest, and how deep (one level), is HTTP's flag 2 rule.
+
 To write a custom codec, implement `GrpcBatchCodec` from
 `src/grpc/http/codec.ts`. See the design spec at
 `docs/superpowers/specs/2026-06-30-operator-declared-codecs-design.md`.

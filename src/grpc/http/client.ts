@@ -111,7 +111,11 @@ export class GrpcHttpClient implements ProtocolInterfaceNode {
     this.preSend = config.preSend;
   }
 
-  private async rpc(method: string, body: BodyInit): Promise<Response> {
+  private async rpc(
+    method: string,
+    body: BodyInit,
+    accept?: string,
+  ): Promise<Response> {
     const abort = new AbortController();
     const id = setTimeout(() => abort.abort(), this.timeout);
     try {
@@ -124,6 +128,7 @@ export class GrpcHttpClient implements ProtocolInterfaceNode {
         }),
         body,
       };
+      if (accept) req.headers.set("Accept", accept);
       if (this.preSend) await this.preSend(req);
       const resp = await fetch(req.url, {
         method: "POST",
@@ -180,7 +185,9 @@ export class GrpcHttpClient implements ProtocolInterfaceNode {
     const body = this.binary
       ? toBinary(ReadRequestSchema, req)
       : JSON.stringify(toJson(ReadRequestSchema, req));
-    const resp = await this.rpc("Read", body);
+    // The codec may ask for a richer response shape it can decode; a
+    // server that does not know the ask answers as before.
+    const resp = await this.rpc("Read", body, this.codec.accept);
     const result = this.binary
       ? fromBinary(ReadResponseSchema, new Uint8Array(await resp.arrayBuffer()))
       : fromJson(ReadResponseSchema, await resp.json() as JsonValue);

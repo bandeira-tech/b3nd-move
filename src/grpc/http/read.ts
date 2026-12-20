@@ -26,9 +26,10 @@ export function readRoute(codec: GrpcBatchCodec): GrpcRoute {
       return [urls] as const;
     },
     action: readAction,
-    encode: async (results, { encoding, abort }) => {
+    encode: async (results, { req, encoding, abort }) => {
       const protoMsg = await codec.encodeRead(results, {
         signal: abort.signal,
+        req,
       });
       return okResponse(ReadResponseSchema, protoMsg, encoding);
     },

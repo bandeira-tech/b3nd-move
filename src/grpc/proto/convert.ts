@@ -12,6 +12,11 @@
  * payload decodes back to `null` — the same normalization
  * `../../codecs/outputs-frame.ts` applies, so a miss reads identically over
  * gRPC and HTTP. See `tests/rigs/stub.ts` for why `null` is the sentinel.
+ *
+ * A listing's payload is a list of `[uri, payload]` rows. `outputToProto`
+ * sends it as JSON like any other value, so rows' bytes cross as
+ * `{"0":123,…}`. `outputToProtoNested` sends a list carrying bytes as
+ * `rows` instead, and `outputFromProto` always reads `rows` back.
  */
 
 import { create } from "@bufbuild/protobuf";
@@ -20,6 +25,7 @@ import type {
   ReceiveResult,
   StatusResult,
 } from "@bandeira-tech/b3nd-core";
+import { isOutputListWithBytes } from "../../codecs/outputs-frame.ts";
 import {
   OutputProtoSchema,
   ReceiveResultProtoSchema,
@@ -62,7 +68,38 @@ export function outputToProto<T>(out: Output<T>): OutputProto {
   });
 }
 
+/**
+ * Like `outputToProto`, but a list of outputs carrying bytes (a listing:
+ * rows, then a cursor row) goes out as `rows`, one `OutputProto` per row,
+ * so each row keeps its bytes. Rows are encoded flat: nesting stops at
+ * one level, and a `Uint8Array` deeper than a row's own payload stays
+ * JSON. Use it only for a reader that asked for nested lists; a reader
+ * built before `rows` reads such a slot as `null` (binary) or rejects it
+ * (JSON). Which lists nest is `isOutputListWithBytes`, shared with every
+ * transport.
+ */
+export function outputToProtoNested<T>(out: Output<T>): OutputProto {
+  const [uri, payload] = out;
+  if (!isOutputListWithBytes(payload)) return outputToProto(out);
+  return create(OutputProtoSchema, {
+    uri,
+    rows: payload.map((row) => outputToProto(row)),
+  });
+}
+
+/**
+ * Decode an `OutputProto`. A slot with `rows` decodes to the list of
+ * rows, each by the flat rules (bytes or JSON); `rows` inside a row are
+ * ignored. A slot without `rows` decodes exactly as before.
+ */
 export function outputFromProto<T = unknown>(p: OutputProto): Output<T> {
+  if (p.rows.length > 0) {
+    return [p.uri, p.rows.map(flatOutputFromProto) as T];
+  }
+  return flatOutputFromProto<T>(p);
+}
+
+function flatOutputFromProto<T = unknown>(p: OutputProto): Output<T> {
   return [p.uri, decodePayload(p.payload, p.payloadIsBinary) as T];
 }
 

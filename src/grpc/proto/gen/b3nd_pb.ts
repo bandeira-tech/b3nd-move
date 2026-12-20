@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file b3nd.proto.
  */
 export const file_b3nd: GenFile = /*@__PURE__*/
-  fileDesc("CgpiM25kLnByb3RvEgdiM25kLnYxIkYKC091dHB1dFByb3RvEgsKA3VyaRgBIAEoCRIPCgdwYXlsb2FkGAIgASgMEhkKEXBheWxvYWRfaXNfYmluYXJ5GAMgASgIIjgKDlJlY2VpdmVSZXF1ZXN0EiYKCG1lc3NhZ2VzGAEgAygLMhQuYjNuZC52MS5PdXRwdXRQcm90byI/Cg9SZWNlaXZlUmVzcG9uc2USLAoHcmVzdWx0cxgBIAMoCzIbLmIzbmQudjEuUmVjZWl2ZVJlc3VsdFByb3RvIjUKElJlY2VpdmVSZXN1bHRQcm90bxIQCghhY2NlcHRlZBgBIAEoCBINCgVlcnJvchgCIAEoCSIbCgtSZWFkUmVxdWVzdBIMCgR1cmxzGAEgAygJIjUKDFJlYWRSZXNwb25zZRIlCgdyZXN1bHRzGAEgAygLMhQuYjNuZC52MS5PdXRwdXRQcm90byIeCg5PYnNlcnZlUmVxdWVzdBIMCgR1cmxzGAEgAygJIhwKDE9ic2VydmVGcmFtZRIMCgR1cmlzGAEgAygJIg8KDVN0YXR1c1JlcXVlc3QibgoOU3RhdHVzUmVzcG9uc2USDgoGc3RhdHVzGAEgASgJEg8KB21lc3NhZ2UYAiABKAkSEwoLc2NoZW1hX2pzb24YAyABKAkSFAoMZGV0YWlsc19qc29uGAQgASgJEhAKCGZuc19qc29uGAUgASgJMvgBCgtCM25kU2VydmljZRI8CgdSZWNlaXZlEhcuYjNuZC52MS5SZWNlaXZlUmVxdWVzdBoYLmIzbmQudjEuUmVjZWl2ZVJlc3BvbnNlEjMKBFJlYWQSFC5iM25kLnYxLlJlYWRSZXF1ZXN0GhUuYjNuZC52MS5SZWFkUmVzcG9uc2USOwoHT2JzZXJ2ZRIXLmIzbmQudjEuT2JzZXJ2ZVJlcXVlc3QaFS5iM25kLnYxLk9ic2VydmVGcmFtZTABEjkKBlN0YXR1cxIWLmIzbmQudjEuU3RhdHVzUmVxdWVzdBoXLmIzbmQudjEuU3RhdHVzUmVzcG9uc2ViBnByb3RvMw");
+  fileDesc("CgpiM25kLnByb3RvEgdiM25kLnYxImoKC091dHB1dFByb3RvEgsKA3VyaRgBIAEoCRIPCgdwYXlsb2FkGAIgASgMEhkKEXBheWxvYWRfaXNfYmluYXJ5GAMgASgIEiIKBHJvd3MYBCADKAsyFC5iM25kLnYxLk91dHB1dFByb3RvIjgKDlJlY2VpdmVSZXF1ZXN0EiYKCG1lc3NhZ2VzGAEgAygLMhQuYjNuZC52MS5PdXRwdXRQcm90byI/Cg9SZWNlaXZlUmVzcG9uc2USLAoHcmVzdWx0cxgBIAMoCzIbLmIzbmQudjEuUmVjZWl2ZVJlc3VsdFByb3RvIjUKElJlY2VpdmVSZXN1bHRQcm90bxIQCghhY2NlcHRlZBgBIAEoCBINCgVlcnJvchgCIAEoCSIbCgtSZWFkUmVxdWVzdBIMCgR1cmxzGAEgAygJIjUKDFJlYWRSZXNwb25zZRIlCgdyZXN1bHRzGAEgAygLMhQuYjNuZC52MS5PdXRwdXRQcm90byIeCg5PYnNlcnZlUmVxdWVzdBIMCgR1cmxzGAEgAygJIhwKDE9ic2VydmVGcmFtZRIMCgR1cmlzGAEgAygJIg8KDVN0YXR1c1JlcXVlc3QibgoOU3RhdHVzUmVzcG9uc2USDgoGc3RhdHVzGAEgASgJEg8KB21lc3NhZ2UYAiABKAkSEwoLc2NoZW1hX2pzb24YAyABKAkSFAoMZGV0YWlsc19qc29uGAQgASgJEhAKCGZuc19qc29uGAUgASgJMvgBCgtCM25kU2VydmljZRI8CgdSZWNlaXZlEhcuYjNuZC52MS5SZWNlaXZlUmVxdWVzdBoYLmIzbmQudjEuUmVjZWl2ZVJlc3BvbnNlEjMKBFJlYWQSFC5iM25kLnYxLlJlYWRSZXF1ZXN0GhUuYjNuZC52MS5SZWFkUmVzcG9uc2USOwoHT2JzZXJ2ZRIXLmIzbmQudjEuT2JzZXJ2ZVJlcXVlc3QaFS5iM25kLnYxLk9ic2VydmVGcmFtZTABEjkKBlN0YXR1cxIWLmIzbmQudjEuU3RhdHVzUmVxdWVzdBoXLmIzbmQudjEuU3RhdHVzUmVzcG9uc2ViBnByb3RvMw");
 
 /**
  * The universal addressed-content primitive — [uri, payload].
@@ -36,6 +36,18 @@ export type OutputProto = Message<"b3nd.v1.OutputProto"> & {
    * @generated from field: bool payload_is_binary = 3;
    */
   payloadIsBinary: boolean;
+
+  /**
+   * A list of outputs carrying bytes (a listing's rows, then its cursor
+   * row), one OutputProto per row, so each row keeps its bytes. When set,
+   * `payload` is empty and `payload_is_binary` false. Rows never set it:
+   * nesting stops at one level. A server sets it only on a Read whose
+   * request carries `Accept: application/proto; outputs-frame=2` or
+   * `application/json; outputs-frame=2` for the encoding it answers in.
+   *
+   * @generated from field: repeated b3nd.v1.OutputProto rows = 4;
+   */
+  rows: OutputProto[];
 };
 
 /**

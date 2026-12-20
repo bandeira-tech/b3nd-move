@@ -38,6 +38,18 @@ and this project adheres to
   from a server that did not nest stays JSON. Which lists nest, and how deep, is
   HTTP's flag 2 rule, now shared in `codecs/nested-lists.ts`. Without the ask
   the body is the same, byte for byte, as before.
+- **A listing read over gRPC-HTTP keeps its rows' bytes.** `OutputProto` has a
+  new `repeated OutputProto rows = 4`, one entry per row of a list of outputs
+  that holds bytes, so rows keep their bytes in both encodings instead of
+  crossing as `{"0":123,…}` inside JSON `payload`. Clients built before `rows`
+  would decode such a slot as `null` (binary) or reject it as an unknown field
+  (JSON), so `grpcProto` sets it only on a `Read` whose `Accept` carries
+  `outputs-frame=2` for the encoding it answers in. `GrpcHttpClient` sends
+  `Accept: application/proto; outputs-frame=2, application/json; outputs-frame=2`
+  from the new optional `GrpcBatchCodec.accept`, and `GrpcEncodeCtx` gains an
+  optional `req`. Without the ask the message is the same, byte for byte, as
+  before. `outputFromProto` always reads `rows`; `outputToProtoNested` is the
+  new encoder.
 
 ## [0.21.0] — 2026-07-31
 

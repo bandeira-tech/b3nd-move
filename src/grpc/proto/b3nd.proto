@@ -33,6 +33,13 @@ message OutputProto {
   bytes payload = 2;
   // True if `payload` is raw binary (not JSON-encoded).
   bool payload_is_binary = 3;
+  // A list of outputs carrying bytes (a listing's rows, then its cursor
+  // row), one OutputProto per row, so each row keeps its bytes. When set,
+  // `payload` is empty and `payload_is_binary` false. Rows never set it:
+  // nesting stops at one level. A server sets it only on a Read whose
+  // request carries `Accept: application/proto; outputs-frame=2` or
+  // `application/json; outputs-frame=2` for the encoding it answers in.
+  repeated OutputProto rows = 4;
 }
 
 // ── Receive ─────────────────────────────────────────────────────────
