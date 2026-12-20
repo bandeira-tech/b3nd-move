@@ -62,6 +62,16 @@ and this project adheres to
   second argument, so `$rows` is read back only when the client asked. Without
   the ask the frame is the same, byte for byte, as before. `wsJsonEnvelope` is
   unchanged.
+- **An unpaged listing of 1,024 rows or more nests over HTTP too.** The
+  outputs-frame counted a nested frame's rows against `maxCount` (default
+  1,024), the cap on a frame's top-level slots, and sent a longer list as JSON
+  rows even to a reader that asked for `outputs-frame=2`: 1,023 rows and a
+  cursor nested, 1,024 did not. The JSON list it fell back to had no row cap at
+  all, so the cap guarded nothing. `maxCount` now caps top-level slots only; a
+  nested frame's rows are bounded by its slot's `maxPayloadBytes`, as the JSON
+  list is, and the decoder reads them the same way. NDJSON, gRPC-HTTP and
+  WebSocket had no such cap. A listing of 500-byte records with the ask: 1,500
+  rows 7,330,185 → 775,575 bytes; 5,000 rows 24,431,185 → 2,585,075.
 - **Wire bytes of a 100-row listing of 500-byte records**, without and with the
   ask: outputs-frame 488,883 → 51,773; NDJSON 488,898 → 69,798; gRPC-HTTP binary
   488,886 → 52,071; gRPC-HTTP JSON 651,870 → 72,627; WebSocket
