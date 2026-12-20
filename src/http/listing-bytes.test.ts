@@ -24,6 +24,12 @@ import { httpOutputsFrame } from "../codecs/http/mod.ts";
 import { encodeOutputsFrame } from "../codecs/outputs-frame.ts";
 import { withCors } from "../cors.ts";
 import type { HttpBatchCodec } from "./codec.ts";
+import {
+  LARGE_COUNTS,
+  largeListing,
+  largeListingNode,
+  largeLocator,
+} from "../../tests/fixtures/listing-bytes.ts";
 
 const enc = new TextEncoder();
 
@@ -213,5 +219,19 @@ Deno.test("the ask survives withCors", async () => {
     assertEquals(flagsOf(seen[0].body), [2]);
   } finally {
     restore();
+  }
+});
+
+Deno.test("an unpaged listing of any length nests, bytes and JSON rows", async () => {
+  const node = largeListingNode();
+  const codec = httpOutputsFrame();
+  for (const count of LARGE_COUNTS) {
+    const url = largeLocator(count);
+    const got = await readVia(node, codec, codec, [url]);
+    assertEquals(flagsOf(got.body), [2], `${count} rows`);
+    assertEquals(got.outputs, [[url, largeListing(count)]], `${count} rows`);
+    const unasked = await readVia(node, oldClientCodec(), codec, [url]);
+    assertEquals(flagsOf(unasked.body), [0], `${count} rows, not asked`);
+    assert(got.body.length * 3 < unasked.body.length, `${count} rows: smaller`);
   }
 });

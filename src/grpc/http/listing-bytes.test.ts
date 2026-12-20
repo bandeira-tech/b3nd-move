@@ -32,6 +32,10 @@ import {
   JSON_ONLY,
   jsonRows,
   LARGE,
+  LARGE_COUNTS,
+  largeListing,
+  largeListingNode,
+  largeLocator,
   LISTING,
   ListingNode,
   MIXED,
@@ -195,3 +199,17 @@ Deno.test("grpc: encodeRead without a request answers as before", async () => {
     todaysBody(outputs, true),
   );
 });
+
+for (const binary of [true, false]) {
+  const name = binary ? "binary" : "JSON";
+  Deno.test(`grpc ${name}: an unpaged listing of any length nests, bytes and JSON rows`, async () => {
+    const node = largeListingNode();
+    for (const count of LARGE_COUNTS) {
+      const url = largeLocator(count);
+      const got = await readVia(grpcProto(), grpcProto(), [url], binary, node);
+      const [slot] = parse(got.body, binary).results;
+      assertEquals(slot.rows.length, count + 1, `${count} rows`);
+      assertEquals(got.outputs, [[url, largeListing(count)]], `${count} rows`);
+    }
+  });
+}

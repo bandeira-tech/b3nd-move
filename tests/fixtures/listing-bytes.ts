@@ -119,6 +119,45 @@ export function representativeListing(count = 100, size = 500): Output[] {
 }
 
 /**
+ * Row counts for an unpaged listing around the old nested-frame cutoff.
+ * The outputs-frame used to count a nested frame's rows against
+ * `maxCount` (1,024 slots), so a listing of 1,024 rows or more plus its
+ * cursor went out as JSON rows even when the reader asked for nesting.
+ */
+export const LARGE_COUNTS = [999, 1000, 1001, 1023, 1024, 5000];
+
+/** The locator of `largeListing(count)`. */
+export function largeLocator(count: number): string {
+  return `x://big/${count}/*?fn=ls`;
+}
+
+/**
+ * An unpaged listing of `count` rows mixing bytes and JSON: byte records,
+ * then every third row a JSON object, every seventh an empty byte row,
+ * then a cursor row.
+ */
+export function largeListing(count: number): Output[] {
+  const rows: Output[] = [];
+  for (let i = 0; i < count; i++) {
+    const uri = `x://big/${count}/${String(i).padStart(5, "0")}`;
+    if (i % 3 === 1) rows.push([uri, { i, kind: "json" }]);
+    else if (i % 7 === 6) rows.push([uri, new Uint8Array(0)]);
+    else rows.push([uri, record(i)]);
+  }
+  rows.push([`x://big/${count}/?cursor`, { next: null }]);
+  return rows;
+}
+
+/** A node answering `largeLocator(n)` for every `n` in `LARGE_COUNTS`. */
+export function largeListingNode(): ListingNode {
+  return new ListingNode(
+    Object.fromEntries(
+      LARGE_COUNTS.map((n) => [largeLocator(n), largeListing(n)]),
+    ),
+  );
+}
+
+/**
  * A node that answers each locator in `lists` with its rows, and any
  * other URL with the row stored under it (or `null`).
  */

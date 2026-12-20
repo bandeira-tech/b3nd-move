@@ -23,6 +23,10 @@ import {
   JSON_ONLY,
   jsonRows,
   LARGE,
+  LARGE_COUNTS,
+  largeListing,
+  largeListingNode,
+  largeLocator,
   LISTING,
   ListingNode,
   MIXED,
@@ -240,5 +244,21 @@ Deno.test(
       node,
     );
     assertEquals(got.outputs, [["x://l/1", lookalike]]);
+  },
+);
+
+Deno.test(
+  "ws: an unpaged listing of any length nests, bytes and JSON rows",
+  noSanitize,
+  async () => {
+    const node = largeListingNode();
+    for (const count of LARGE_COUNTS) {
+      const url = largeLocator(count);
+      const got = await readVia(...both(), [url], node);
+      const [[, payload]] = JSON.parse(got.response).data;
+      assertEquals(Object.keys(payload), ["$rows"], `${count} rows`);
+      assertEquals(payload.$rows.length, count + 1);
+      assertEquals(got.outputs, [[url, largeListing(count)]], `${count} rows`);
+    }
   },
 );

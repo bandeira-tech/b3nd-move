@@ -23,6 +23,10 @@ import {
   JSON_ONLY,
   jsonRows,
   LARGE,
+  LARGE_COUNTS,
+  largeListing,
+  largeListingNode,
+  largeLocator,
   LISTING,
   ListingNode,
   MIXED,
@@ -168,4 +172,17 @@ Deno.test("ndjson: a $rows-shaped JSON payload stays JSON unless the server nest
     "x://l/1",
   ], node);
   assertEquals(fromOld.outputs, [["x://l/1", lookalike]]);
+});
+
+Deno.test("ndjson: an unpaged listing of any length nests, bytes and JSON rows", async () => {
+  const node = largeListingNode();
+  for (const count of LARGE_COUNTS) {
+    const url = largeLocator(count);
+    const got = await readVia(httpNdjson(), httpNdjson(), [url], node);
+    assertEquals(got.contentType, ASK, `${count} rows`);
+    const line = JSON.parse(new TextDecoder().decode(got.body));
+    assertEquals(Object.keys(line.payload), ["$rows"], `${count} rows`);
+    assertEquals(line.payload.$rows.length, count + 1);
+    assertEquals(got.outputs, [[url, largeListing(count)]], `${count} rows`);
+  }
 });
