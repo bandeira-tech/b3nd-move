@@ -44,9 +44,12 @@ import { decodeUrlList } from "../url-list.ts";
 import { decodeBytesList } from "../bytes-list.ts";
 import { defaultScheduler, type Scheduler } from "../scheduler.ts";
 import { materializeStreams } from "../materialize.ts";
+import { acceptsNestedListsIn, nestedListsMediaType } from "../nested-lists.ts";
+
+const MEDIA_TYPE = "application/octet-stream";
 
 /** The read request's `Accept`: "I decode outputs-frame slot kinds up to 2". */
-const ACCEPT = "application/octet-stream; outputs-frame=2";
+const ACCEPT = nestedListsMediaType(MEDIA_TYPE);
 
 export interface HttpOutputsFrameOptions {
   /** Fan-out scheduler for per-slot stream materialization. Defaults to `Promise.all`. */
@@ -101,21 +104,5 @@ export function httpOutputsFrame(
  * every deployed client reads.
  */
 export function acceptsNestedLists(accept: string | null): boolean {
-  if (!accept) return false;
-  for (const range of accept.split(",")) {
-    const [type, ...params] = range.split(";").map((s) => s.trim());
-    if (type.toLowerCase() !== "application/octet-stream") continue;
-    let version = 0;
-    let q = 1;
-    for (const param of params) {
-      const eq = param.indexOf("=");
-      if (eq < 0) continue;
-      const key = param.slice(0, eq).trim().toLowerCase();
-      const value = param.slice(eq + 1).trim().replace(/^"(.*)"$/, "$1");
-      if (key === "outputs-frame") version = Number(value);
-      if (key === "q") q = Number(value);
-    }
-    if (Number.isInteger(version) && version >= 2 && q > 0) return true;
-  }
-  return false;
+  return acceptsNestedListsIn(accept, MEDIA_TYPE);
 }

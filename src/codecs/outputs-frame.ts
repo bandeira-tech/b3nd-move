@@ -183,9 +183,12 @@ function encodeList(
  * `[uri, payload]` pair with a non-empty string URI, and at least one
  * row's payload is a `Uint8Array`. Lists without bytes stay JSON, so
  * their wire bytes do not change. Indexed loop, not `every`: `every`
- * skips holes in a sparse array, and a hole is not a row.
+ * skips holes in a sparse array, and a hole is not a row. Every
+ * transport nests by this rule (`./nested-lists.ts`).
  */
-function isOutputListWithBytes(payload: unknown): payload is Output[] {
+export function isOutputListWithBytes(
+  payload: unknown,
+): payload is Output[] {
   if (!Array.isArray(payload)) return false;
   let bytes = false;
   for (let i = 0; i < payload.length; i++) {
