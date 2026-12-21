@@ -99,26 +99,30 @@ buf = <lenSize prefix BE><slot bytes> × N
   the envelope is an HTTP body.
 
 `url-list` is a thin wrapper: UTF-8 each URL → `bytes-list` (`lenSize: 2`) →
-url-safe base64 so the bytes survive transit inside a URL.
+url-safe base64 so the bytes survive transit inside a URL. A URL is only allowed
+to be so long, and a decoder takes at most 1,024 entries from one list
+(`URL_LIST_MAX_COUNT`), so `splitUrlList(urls, { maxEncodedLength })` cuts a
+long list into consecutive lists that each fit; `HttpClient.read` sends one
+request per list.
 
-| File            | Exports                                                         | Used by                             |
-| --------------- | --------------------------------------------------------------- | ----------------------------------- |
-| `bytes-list.ts` | `encodeBytesList(slots, opts?)` / `decodeBytesList(buf, opts?)` | `POST /api/v1/receive` request body |
-| `url-list.ts`   | `encodeUrlList(urls)` / `decodeUrlList(s, opts?)`               | `?u=<b64>` on every batch route     |
+| File            | Exports                                                                        | Used by                             |
+| --------------- | ------------------------------------------------------------------------------ | ----------------------------------- |
+| `bytes-list.ts` | `encodeBytesList(slots, opts?)` / `decodeBytesList(buf, opts?)`                | `POST /api/v1/receive` request body |
+| `url-list.ts`   | `encodeUrlList(urls)` / `decodeUrlList(s, opts?)` / `splitUrlList(urls, opts)` | `?u=<b64>` on every batch route     |
 
 Decoder returns subarray views into the input buffer — no copies.
 
 ## File layout
 
-| File            | Exports                                                           |
-| --------------- | ----------------------------------------------------------------- |
-| `codec.ts`      | `Codec`, `Encoder`, `Decoder`, `ContentResponseInit`              |
-| `json.ts`       | `json()`                                                          |
-| `text.ts`       | `text(contentType?)`                                              |
-| `raw.ts`        | `raw(contentType)`                                                |
-| `field.ts`      | `field(name, { contentTypeField?, defaultContentType? })`         |
-| `bytes-list.ts` | `encodeBytesList` / `decodeBytesList` (list framer primitive)     |
-| `url-list.ts`   | `encodeUrlList` / `decodeUrlList` (string list over `bytes-list`) |
+| File            | Exports                                                                            |
+| --------------- | ---------------------------------------------------------------------------------- |
+| `codec.ts`      | `Codec`, `Encoder`, `Decoder`, `ContentResponseInit`                               |
+| `json.ts`       | `json()`                                                                           |
+| `text.ts`       | `text(contentType?)`                                                               |
+| `raw.ts`        | `raw(contentType)`                                                                 |
+| `field.ts`      | `field(name, { contentTypeField?, defaultContentType? })`                          |
+| `bytes-list.ts` | `encodeBytesList` / `decodeBytesList` (list framer primitive)                      |
+| `url-list.ts`   | `encodeUrlList` / `decodeUrlList` / `splitUrlList` (string list over `bytes-list`) |
 
 One file per codec — the directory is meant to grow as the project absorbs more
 external standards (multipart, signed envelopes, protobuf-over-HTTP, …).
