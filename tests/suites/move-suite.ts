@@ -160,6 +160,25 @@ export function runMoveSuite(suiteName: string, config: MoveSuiteConfig) {
     assertEquals((results[4] as Output)[1], { echo: urls[4] });
   });
 
+  t("read: 2,000-url batch comes back whole, slot for slot", async () => {
+    const client = await Promise.resolve(config.client());
+    // More locators than one HTTP URL carries (48 bytes each: about 96 KB
+    // of URL, past every measured ceiling) and more than the 1,024 a
+    // server decodes from one url-list. A transport that has to send the
+    // batch in pieces still owes the caller one answer, in order.
+    const urls = Array.from(
+      { length: 2000 },
+      (_, i) => `mutable://t/read/many/${String(i).padStart(26, "0")}`,
+    );
+    const results = await client.read(urls);
+    assertEquals(results.length, urls.length);
+    for (let i = 0; i < urls.length; i++) {
+      const [outUri, payload] = results[i] as Output;
+      assertEquals(outUri, urls[i]);
+      assertEquals(payload, { echo: urls[i] });
+    }
+  });
+
   t(
     "read: an absent upstream payload arrives as the null sentinel",
     async () => {

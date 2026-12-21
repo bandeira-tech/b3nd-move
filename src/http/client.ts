@@ -19,7 +19,10 @@
  *                                   may carry patterns / listings /
  *                                   queries); no request body; the
  *                                   response is an outputs-frame
- *                                   stream (uri + payload per slot)
+ *                                   stream (uri + payload per slot);
+ *                                   a list too long for one URL goes
+ *                                   out as several such requests
+ *                                   (see `maxUrlBytes`)
  *   POST /api/v1/observe?u=<b64>   — `u=` is a URL list; no body;
  *                                   NDJSON response of frames
  *
@@ -37,7 +40,7 @@ import type {
 } from "@bandeira-tech/b3nd-core/types";
 import { RequestError, TimeoutError, TransportError } from "../errors.ts";
 import { encodeBytesList } from "../codecs/bytes-list.ts";
-import { encodeUrlList } from "../codecs/url-list.ts";
+import { encodeUrlList, splitUrlList } from "../codecs/url-list.ts";
 import type { HttpBatchCodec } from "./codec.ts";
 
 /** The request about to go on the wire. Mutate any field. */
@@ -81,13 +84,38 @@ export interface HttpClientConfig {
    * ```
    */
   preSend?: HttpPreSend;
+  /**
+   * Longest URL, in bytes, a `read` request may have (default: 8000).
+   *
+   * A read's locators travel in its URL, and every server and proxy on
+   * the way caps how long a URL it takes. A list that would pass this
+   * budget is sent as several requests, one after the other, and their
+   * answers are joined in the order the locators were given; a list
+   * that fits is one request, as before. Whatever the budget, a request
+   * carries at most 1024 locators — the most a server decodes from one.
+   *
+   * 8000 is the length RFC 9110 asks every HTTP sender and recipient to
+   * support, and is under the common 8 KB proxy limit. Raise it when
+   * every hop is known to take more (fewer, larger requests); lower it
+   * for a hop that takes less, or when `preSend` adds to the URL — the
+   * budget is measured before that hook runs. A single locator too long
+   * for the budget is still sent, alone.
+   */
+  maxUrlBytes?: number;
 }
+
+/**
+ * Default `maxUrlBytes`: the URI length RFC 9110 (section 4.1) asks
+ * every sender and recipient to support at a minimum.
+ */
+const DEFAULT_MAX_URL_BYTES = 8000;
 
 export class HttpClient implements ProtocolInterfaceNode {
   private baseUrl: string;
   private codec: HttpBatchCodec;
   private headers: Record<string, string>;
   private timeout: number;
+  private maxUrlBytes: number;
   private preSend: HttpPreSend | undefined;
 
   /** The base URL this client connects to. */
@@ -99,6 +127,12 @@ export class HttpClient implements ProtocolInterfaceNode {
     this.codec = config.codec;
     this.headers = config.headers || {};
     this.timeout = config.timeout || 30000;
+    this.maxUrlBytes = config.maxUrlBytes ?? DEFAULT_MAX_URL_BYTES;
+    if (!(this.maxUrlBytes > 0)) {
+      throw new RangeError(
+        `maxUrlBytes must be a positive number (got ${config.maxUrlBytes})`,
+      );
+    }
     this.preSend = config.preSend;
   }
 
@@ -252,8 +286,49 @@ export class HttpClient implements ProtocolInterfaceNode {
     return results as ReceiveResult[];
   }
 
+  /**
+   * Read a batch of locators.
+   *
+   * The locators travel in the request URL. A list too long for one URL
+   * (`maxUrlBytes`), or with more locators than a server decodes from
+   * one, is sent as several requests in sequence; the answers are joined
+   * in the order the locators were given, so the caller sees one read.
+   *
+   * A request that fails fails the read, the same way a read of one
+   * request does: it throws, no later request is sent, and no partial
+   * answer is returned. The timeout applies to each request.
+   *
+   * @param urls Locators to read.
+   * @returns The server's outputs, in locator order.
+   */
   async read<T = unknown>(urls: string[]): Promise<Output<T>[]> {
     if (urls.length === 0) return [];
+    const lists = splitUrlList(urls, {
+      maxEncodedLength: this.maxUrlBytes - this.readUrlPrefixBytes(),
+    });
+    const outputs: Output<T>[] = [];
+    for (const list of lists) {
+      for (const output of await this.readList<T>(list)) outputs.push(output);
+    }
+    return outputs;
+  }
+
+  /**
+   * Bytes of a read URL ahead of its url-list value — what the list
+   * cannot use of `maxUrlBytes`. Measured the way the URL is sent;
+   * a base URL that does not parse is left for the request to report.
+   */
+  private readUrlPrefixBytes(): number {
+    const prefix = `${this.baseUrl}/api/v1/read?u=`;
+    try {
+      return new URL(prefix).href.length;
+    } catch {
+      return prefix.length;
+    }
+  }
+
+  /** One read request: a list of locators that fits one URL. */
+  private async readList<T>(urls: readonly string[]): Promise<Output<T>[]> {
     const u = encodeUrlList(urls);
     const response = await this.request(`/api/v1/read?u=${u}`, {
       method: "POST",
