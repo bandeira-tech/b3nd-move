@@ -6,6 +6,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A read over HTTP is no longer capped by the length of a URL.**
+  `HttpClient.read` put every locator in one request URL (`?u=<b64>`), and a URL
+  has ceilings. Deno's `fetch` refuses one over 65,534 bytes (`Invalid URL`:
+  1,000 locators of 48 bytes). `Deno.serve` answers `400` once the request line
+  and headers pass about 64 KiB (981 such locators; 980 are answered).
+  `node:http` and `Bun.serve` stop near 16 KiB. And `httpApi` decodes at most
+  1,024 locators from one request whatever their size. A read past any of these
+  failed whole. The client now packs the locators, in order, into requests whose
+  URL is at most `maxUrlBytes` bytes and that carry at most 1,024 locators each,
+  sends them one after the other, and returns the answers joined in the order
+  the locators were given. A request that fails fails the read as it did before:
+  it throws, nothing after it is sent, and no partial answer is returned.
+  Nothing changes on the wire — each request is the same
+  `POST /api/v1/read?u=<b64>` — so servers already deployed answer a client that
+  splits. `receive` and `observe` over HTTP carry their strings in the URL too
+  and are not split; the README lists the ceilings.
+
+### Added
+
+- **`HttpClientConfig.maxUrlBytes`** — the longest URL, in bytes, a `read`
+  request may have. Default `8000`, the URI length RFC 9110 asks every sender
+  and recipient to support. Raise it for fewer, larger requests when every hop
+  takes long URLs; lower it for a hop that takes less.
+
+### Changed
+
+- **A long read over HTTP is several requests.** With the default budget, a read
+  whose URL was between 8 KB and 64 KB — one request until now, where the
+  runtime allowed it — goes out as several in sequence (about 119 locators of 48
+  bytes each). `preSend` and `timeout` apply to each. `maxUrlBytes: 60_000`
+  keeps such a read to one request against a `Deno.serve` node with nothing in
+  front of it.
+
 ## [0.21.0] — 2026-07-31
 
 ### Added

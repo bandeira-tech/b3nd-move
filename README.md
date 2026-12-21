@@ -120,6 +120,44 @@ encode/decode pairs), `router/{route,errors}` + `http/{router,wire}` +
 `actions/standard` (route construction), and `grpc/proto/{types,convert}`
 (generated protobuf + b3nd converters).
 
+## Limits
+
+**A read of many locators.** How many locators one `read` call carries depends
+on where the transport puts them.
+
+| Transport      | Locators travel in           | One call carries                                                                 |
+| -------------- | ---------------------------- | -------------------------------------------------------------------------------- |
+| HTTP           | the request URL (`?u=`)      | any number: `HttpClient.read` splits a list too long for one URL across requests |
+| WebSocket      | one JSON frame               | what one frame holds: 64 MiB in Deno 2.9, `TransportError: socket error` past it |
+| gRPC-over-HTTP | the request body             | no ceiling in this package (500,000 locators measured)                           |
+| MCP            | the tool call's JSON message | no ceiling in this package (500,000 locators measured over Streamable HTTP)      |
+
+Over HTTP one URL has three ceilings, measured on Deno 2.9: `fetch` refuses a
+URL over 65,534 bytes (`Invalid URL`), `Deno.serve` answers `400` once the
+request line and headers pass about 64 KiB, and `httpApi` decodes at most 1,024
+locators from one request whatever their size. With 48-byte locators that is 980
+in one request; with 194-byte ones (a `?search=` term and a cursor), 250.
+`node:http` and `Bun.serve` stop at about 16 KiB, and a proxy is often lower.
+
+So `HttpClient.read` packs the locators, in order, into requests whose URL is at
+most `maxUrlBytes` bytes (default `8000`, the length RFC 9110 asks every HTTP
+sender and recipient to support) and that hold at most 1,024 locators each. It
+sends them one after the other and returns the answers joined in the order the
+locators were given. A list that fits one URL is one request, as before. A
+request that fails fails the whole read: it throws, later requests are not sent,
+and no partial answer is returned. The wire is unchanged, so servers already
+deployed answer a client that splits.
+
+```typescript
+// Fewer, larger requests when every hop is known to take long URLs.
+const reads = new HttpClient({ url, codec, maxUrlBytes: 60_000 });
+```
+
+`receive` and `observe` over HTTP carry their strings in the URL too and are not
+split; past the same ceilings one call fails. The measurements, the size of a
+locator in the URL, and the knob are in [`src/http/`](./src/http/README.md)
+under "Long reads".
+
 ## Development
 
 ```bash

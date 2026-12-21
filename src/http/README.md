@@ -87,6 +87,65 @@ stream; each line is a JSON-encoded `string[]` — the batch of urls that fired 
 straight from `rig.observe()`. `HttpClient.observe()` parses the lines and
 yields batches.
 
+**Long reads.** A read's locators travel in the URL, so a URL's ceiling is a
+read's ceiling. `HttpClient.read` sends what fits one URL as one request and
+splits the rest:
+
+- Locators are packed, in order, into requests whose whole URL is at most
+  `maxUrlBytes` bytes (default `8000`) and that carry at most 1,024 locators
+  each. The requests go out one after the other, and the answers come back
+  joined in the order the locators were given. A list that fits is one request,
+  as it always was.
+- The split counts bytes, not locators. A locator takes
+  `(2 + its UTF-8 bytes) × 4/3` bytes of URL, so the default budget holds about
+  119 point locators of 48 bytes, or about 30 listing locators of 191 bytes (a
+  `?search=` term and a cursor).
+- A request that fails fails the read, the way a read of one request does: it
+  throws (`RequestError`, `TransportError`, `TimeoutError`), the requests after
+  it are not sent, and no partial answer is returned. `timeout` and `preSend`
+  apply to each request.
+- A locator too long for the budget by itself is sent alone. The client never
+  refuses a read for its size; the other end says whether it took it.
+- Nothing changes on the wire. Each request is the `POST /api/v1/read?u=<b64>`
+  of the table above, so a server already deployed answers a client that splits.
+
+What one URL carries, measured over loopback with the client's default headers:
+
+| Where                                         | Ceiling                                   | Past it                                   |
+| --------------------------------------------- | ----------------------------------------- | ----------------------------------------- |
+| `httpApi`, on any runtime                     | 1,024 strings in one `?u=` list           | `400`, `bytes list exceeds maxCount=1024` |
+| `fetch`, Deno 2.9                             | a URL of 65,534 bytes                     | throws `Invalid URL`; nothing is sent     |
+| `Deno.serve`, Deno 2.9                        | about 64 KiB of request line plus headers | `400`, empty body                         |
+| `node:http`, Node 24 and `Bun.serve`, Bun 1.3 | about 16 KiB of request line plus headers | `431`, empty body                         |
+
+Against `Deno.serve` that is 980 locators of 48 bytes in one request (981 are
+refused, and 1,000 never leave the client), 612 of 78 bytes, 250 of 194 bytes,
+or 48 of 1,000 bytes; locators of 18 bytes reach the count first, at 1,024. A
+server counts every header against its ceiling, so a long `Authorization` or
+cookie leaves less room for the URL. Proxies and CDNs in front of a node have
+ceilings of their own, often a URL or request line of about 8 KB by default (not
+measured here). `8000` is the URI length RFC 9110 (section 4.1) asks every
+sender and recipient to support, and it is under all of the above.
+
+`maxUrlBytes` moves the budget:
+
+```typescript
+// Deno to Deno with nothing in between: fewer, larger requests. Leaves
+// about 5 KB of the server's 64 KiB for headers.
+new HttpClient({ url, codec, maxUrlBytes: 60_000 });
+// Behind a hop that takes less than 8 KB.
+new HttpClient({ url, codec, maxUrlBytes: 4_000 });
+```
+
+The budget is the URL as the client builds it, before `preSend` runs: a hook
+that adds to the URL needs that much left over. The 1,024-locator count holds at
+any budget.
+
+`receive` and `observe` pack their strings into `?u=` the same way and are not
+split: one call is one request, and it fails past the ceilings above (`receive`
+reports the failure in every output's result, `observe` throws). A caller with
+that many URIs or patterns splits them itself.
+
 **The pair.**
 
 - `service.ts` (`httpApi(rig, { codec })`) is the pure fetch handler — pair with
@@ -158,6 +217,9 @@ and a `Deno.serve` lifecycle in one go, use `deno task serve --http` (see
 ## Notes
 
 - `HttpApiOptions.statusMeta` is merged into status responses.
+- `HttpClientConfig.maxUrlBytes` (default `8000`) is the longest URL a `read`
+  request may have; a longer list of locators is split across requests. See
+  "Long reads" above.
 - CORS, auth, and any other middleware are upstream of the API — wrap the
   handler before handing it to `Deno.serve` / Hono / etc. The package ships
   `withCors(handler, { origin, methods?, headers?, maxAge? })`
